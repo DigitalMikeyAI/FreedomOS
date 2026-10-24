@@ -20,9 +20,9 @@ export class Catalog {
    *   the collection is validated and an error is thrown on failure.
    */
   constructor(articles, options = {}) {
-    const { validate = true } = options;
+    const { validate = true, evidenceBundle, reviewRecordIds } = options;
     if (validate) {
-      const result = validateArticleCollection(articles);
+      const result = validateArticleCollection(articles, { evidenceBundle, reviewRecordIds });
       if (!result.valid) {
         const err = new Error(
           `Invalid article collection:\n - ${result.errors.join('\n - ')}`,

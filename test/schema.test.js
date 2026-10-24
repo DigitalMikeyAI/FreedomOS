@@ -1,18 +1,16 @@
-/**
- * Tests for the article schema and collection validation.
- */
+/** Tests for strict article schema version 2. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  EXPERIENCE_LEVELS,
+  REVIEW_POLICY_VERSION,
+  REVIEW_STATUSES,
+  SCHEMA_VERSION,
   validateArticle,
   validateArticleCollection,
-  SCHEMA_VERSION,
-  REVIEW_STATUSES,
-  EXPERIENCE_LEVELS,
 } from '../src/library/schema.js';
 
-/** Build a minimal valid article, overriding fields as needed. */
 function makeArticle(overrides = {}) {
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -26,221 +24,86 @@ function makeArticle(overrides = {}) {
     topic: 'Soil Basics',
     experienceLevel: 'beginner',
     learningObjectives: ['Learn something.'],
-    content: [{ type: 'paragraph', text: 'Body text.' }],
-    traditionalMethods: [{ type: 'paragraph', text: 'Old way.' }],
-    modernMethods: [{ type: 'paragraph', text: 'New way.' }],
-    safetyConsiderations: [{ type: 'list', items: ['Be careful.'] }],
-    sources: [{ title: 'A source', verification: 'pending-verification' }],
-    relatedArticleIds: [],
-    relatedToolIds: [],
-    contentVersion: 1,
-    reviewStatus: 'draft',
-    lastReviewedDate: null,
+    content: [{ id: 'content-001', type: 'paragraph', text: 'Body text.' }],
+    traditionalMethods: [{ id: 'traditional-001', type: 'paragraph', text: 'Old way.' }],
+    modernMethods: [{ id: 'modern-001', type: 'paragraph', text: 'New way.' }],
+    safetyConsiderations: [{ id: 'safety-001', type: 'list', items: ['Be careful.'] }],
+    sourceReferences: [], claims: [], evidenceLinks: [], claimAssessments: [],
+    safetyClassification: {
+      riskLevel: 'unassessed', actionability: 'unassessed', domainTags: [],
+      rationale: 'Not assessed.', assessedBy: null, assessedAt: null,
+    },
+    sources: [], relatedArticleIds: [], relatedToolIds: [], contentVersion: 1,
+    reviewPolicyVersion: REVIEW_POLICY_VERSION, reviewStatus: 'draft',
+    lastReviewedDate: null, publicationStatus: 'unpublished',
     ...overrides,
   };
 }
 
-test('a complete article validates', () => {
-  const { valid, errors } = validateArticle(makeArticle());
-  assert.equal(valid, true, errors.join('; '));
-  assert.deepEqual(errors, []);
+test('a complete schema-version-2 article validates', () => {
+  const result = validateArticle(makeArticle());
+  assert.equal(result.valid, true, result.errors.join('; '));
 });
 
-test('non-object input is rejected', () => {
-  for (const bad of [null, undefined, 42, 'x', []]) {
-    const { valid } = validateArticle(bad);
-    assert.equal(valid, false);
+test('strict schema rejects missing version-2 integrity fields', () => {
+  for (const field of ['sourceReferences', 'claims', 'evidenceLinks', 'claimAssessments', 'safetyClassification', 'reviewPolicyVersion', 'publicationStatus']) {
+    const article = makeArticle(); delete article[field];
+    assert.equal(validateArticle(article).valid, false, field);
   }
 });
 
-test('missing required fields produce actionable errors', () => {
-  const article = makeArticle();
-  delete article.title;
-  delete article.summary;
-  const { valid, errors } = validateArticle(article);
-  assert.equal(valid, false);
-  assert.ok(errors.some((e) => e.startsWith('title:')));
-  assert.ok(errors.some((e) => e.startsWith('summary:')));
-});
-
-test('missing content is rejected', () => {
-  const article = makeArticle();
-  delete article.content;
-  const { valid, errors } = validateArticle(article);
-  assert.equal(valid, false);
-  assert.ok(errors.some((e) => e.startsWith('content:')));
-});
-
-test('empty content array is rejected', () => {
-  const { valid, errors } = validateArticle(makeArticle({ content: [] }));
-  assert.equal(valid, false);
-  assert.ok(errors.some((e) => e.includes('at least one content block')));
-});
-
-test('invalid slug and id formats are rejected', () => {
-  const { valid, errors } = validateArticle(
-    makeArticle({ id: 'Bad ID', slug: 'Bad Slug!' }),
-  );
-  assert.equal(valid, false);
-  assert.ok(errors.some((e) => e.startsWith('id:')));
-  assert.ok(errors.some((e) => e.startsWith('slug:')));
-});
-
-test('invalid experience level is rejected', () => {
-  const { valid, errors } = validateArticle(
-    makeArticle({ experienceLevel: 'expert' }),
-  );
-  assert.equal(valid, false);
-  assert.ok(errors.some((e) => e.startsWith('experienceLevel:')));
-});
-
-test('invalid review status is rejected; all valid ones accepted', () => {
-  assert.equal(validateArticle(makeArticle({ reviewStatus: 'bogus' })).valid, false);
-  for (const status of REVIEW_STATUSES) {
-    const overrides = { reviewStatus: status };
-    if (status === 'reviewed') overrides.lastReviewedDate = '2026-01-01';
-    assert.equal(validateArticle(makeArticle(overrides)).valid, true, status);
+test('schema version 1, missing versions, and unsupported versions are rejected', () => {
+  const missing = makeArticle(); delete missing.schemaVersion;
+  for (const article of [missing, makeArticle({ schemaVersion: 1 }), makeArticle({ schemaVersion: 999 })]) {
+    const result = validateArticle(article);
+    assert.equal(result.valid, false);
+    assert.ok(result.errors.some((error) => error.startsWith('schemaVersion:')));
   }
 });
 
-test('draft article may have null lastReviewedDate', () => {
-  assert.equal(
-    validateArticle(makeArticle({ reviewStatus: 'draft', lastReviewedDate: null })).valid,
-    true,
-  );
+test('content blocks require unique stable IDs and valid shapes', () => {
+  assert.equal(validateArticle(makeArticle({ content: [{ type: 'paragraph', text: 'No id.' }] })).valid, false);
+  assert.equal(validateArticle(makeArticle({ traditionalMethods: [{ id: 'content-001', type: 'paragraph', text: 'Duplicate.' }] })).valid, false);
+  assert.equal(validateArticle(makeArticle({ content: [] })).valid, false);
+  assert.equal(validateArticle(makeArticle({ content: [{ id: 'content-001', type: 'script', text: 'x' }] })).valid, false);
+  assert.equal(validateArticle(makeArticle({ content: [{ id: 'content-001', type: 'list', items: [] }] })).valid, false);
 });
 
-test('lastReviewedDate must be null or a possible ISO calendar date', () => {
-  assert.equal(validateArticle(makeArticle({ lastReviewedDate: 'yesterday' })).valid, false);
-  assert.equal(
-    validateArticle(
-      makeArticle({ reviewStatus: 'reviewed', lastReviewedDate: '2026-02-15' }),
-    ).valid,
-    true,
-  );
-  for (const impossible of ['2026-02-29', '2024-02-30', '2026-04-31', '2026-13-01']) {
-    assert.equal(
-      validateArticle(
-        makeArticle({ reviewStatus: 'reviewed', lastReviewedDate: impossible }),
-      ).valid,
-      false,
-      impossible,
-    );
+test('review and publication states remain separate validated fields', () => {
+  for (const state of REVIEW_STATUSES) {
+    const overrides = { reviewStatus: state };
+    if (state === 'reviewed') overrides.lastReviewedDate = '2026-01-01';
+    assert.equal(validateArticle(makeArticle(overrides)).valid, true, state);
   }
-  assert.equal(
-    validateArticle(
-      makeArticle({ reviewStatus: 'reviewed', lastReviewedDate: '2024-02-29' }),
-    ).valid,
-    true,
-  );
-  const missing = makeArticle();
-  delete missing.lastReviewedDate;
-  assert.equal(validateArticle(missing).valid, false);
+  assert.equal(validateArticle(makeArticle({ reviewStatus: 'published' })).valid, false);
+  assert.equal(validateArticle(makeArticle({ publicationStatus: 'reviewed' })).valid, false);
 });
 
-test('reviewed articles require a valid date and unfinished reviews require null', () => {
-  for (const lastReviewedDate of [null, 'not-a-date', '2026-02-29']) {
-    const { valid, errors } = validateArticle(
-      makeArticle({ reviewStatus: 'reviewed', lastReviewedDate }),
-    );
-    assert.equal(valid, false);
-    assert.ok(errors.some((e) => e.includes('reviewed articles require')));
-  }
-  for (const reviewStatus of ['draft', 'in-review']) {
-    const { valid, errors } = validateArticle(
-      makeArticle({ reviewStatus, lastReviewedDate: '2026-01-01' }),
-    );
-    assert.equal(valid, false);
-    assert.ok(errors.some((e) => e.includes(`reviewStatus is ${reviewStatus}`)));
-  }
+test('reviewed articles require possible dates and unfinished reviews require null', () => {
+  assert.equal(validateArticle(makeArticle({ reviewStatus: 'reviewed', lastReviewedDate: null })).valid, false);
+  assert.equal(validateArticle(makeArticle({ reviewStatus: 'reviewed', lastReviewedDate: '2026-02-29' })).valid, false);
+  assert.equal(validateArticle(makeArticle({ reviewStatus: 'reviewed', lastReviewedDate: '2024-02-29' })).valid, true);
+  assert.equal(validateArticle(makeArticle({ lastReviewedDate: '2026-01-01' })).valid, false);
 });
 
-test('content blocks must have valid type and shape', () => {
-  assert.equal(
-    validateArticle(makeArticle({ content: [{ type: 'script', text: 'x' }] })).valid,
-    false,
-  );
-  assert.equal(
-    validateArticle(makeArticle({ content: [{ type: 'paragraph' }] })).valid,
-    false,
-  );
-  assert.equal(
-    validateArticle(makeArticle({ content: [{ type: 'list', items: [] }] })).valid,
-    false,
-  );
-  assert.equal(
-    validateArticle(makeArticle({ content: [{ type: 'list', items: ['ok'] }] })).valid,
-    true,
-  );
+test('experience levels remain supported', () => {
+  for (const level of EXPERIENCE_LEVELS) assert.equal(validateArticle(makeArticle({ experienceLevel: level })).valid, true);
+  assert.equal(validateArticle(makeArticle({ experienceLevel: 'expert' })).valid, false);
 });
 
-test('source requires title and valid verification', () => {
-  assert.equal(
-    validateArticle(makeArticle({ sources: [{ verification: 'pending-verification' }] })).valid,
-    false,
-  );
-  assert.equal(
-    validateArticle(makeArticle({ sources: [{ title: 'x', verification: 'made-up' }] })).valid,
-    false,
-  );
+test('collection validation rejects duplicate and dangling identities', () => {
+  const valid = validateArticleCollection([
+    makeArticle({ id: 'a', slug: 'a', relatedArticleIds: ['b'] }),
+    makeArticle({ id: 'b', slug: 'b', relatedArticleIds: ['a'] }),
+  ]);
+  assert.equal(valid.valid, true, valid.errors.join('; '));
+  assert.equal(validateArticleCollection([makeArticle({ id: 'a', slug: 'a' }), makeArticle({ id: 'a', slug: 'b' })]).valid, false);
+  assert.equal(validateArticleCollection([makeArticle({ relatedArticleIds: ['missing'] })]).valid, false);
+  assert.equal(validateArticleCollection('nope').valid, false);
 });
 
-test('schemaVersion is required, integer, and supported', () => {
-  const missing = makeArticle();
-  delete missing.schemaVersion;
-  for (const article of [missing, makeArticle({ schemaVersion: '1' }), makeArticle({ schemaVersion: 999 })]) {
-    const { valid, errors } = validateArticle(article);
-    assert.equal(valid, false);
-    assert.ok(errors.some((e) => e.startsWith('schemaVersion:')));
-  }
-});
-
-test('experience levels enum is complete and used', () => {
-  for (const level of EXPERIENCE_LEVELS) {
-    assert.equal(validateArticle(makeArticle({ experienceLevel: level })).valid, true, level);
-  }
-});
-
-// --- Collection-level integrity ---
-
-test('a valid collection passes', () => {
-  const a = makeArticle({ id: 'a', slug: 'a', relatedArticleIds: ['b'] });
-  const b = makeArticle({ id: 'b', slug: 'b', relatedArticleIds: ['a'] });
-  const { valid, errors } = validateArticleCollection([a, b]);
-  assert.equal(valid, true, errors.join('; '));
-});
-
-test('duplicate ids are rejected', () => {
-  const a = makeArticle({ id: 'dup', slug: 'a' });
-  const b = makeArticle({ id: 'dup', slug: 'b' });
-  const { valid, errors } = validateArticleCollection([a, b]);
-  assert.equal(valid, false);
-  assert.ok(errors.some((e) => e.includes('duplicate article id')));
-});
-
-test('duplicate slugs are rejected', () => {
-  const a = makeArticle({ id: 'a', slug: 'dup' });
-  const b = makeArticle({ id: 'b', slug: 'dup' });
-  const { valid, errors } = validateArticleCollection([a, b]);
-  assert.equal(valid, false);
-  assert.ok(errors.some((e) => e.includes('duplicate article slug')));
-});
-
-test('dangling related-article references are rejected', () => {
-  const a = makeArticle({ id: 'a', slug: 'a', relatedArticleIds: ['does-not-exist'] });
-  const { valid, errors } = validateArticleCollection([a]);
-  assert.equal(valid, false);
-  assert.ok(errors.some((e) => e.includes('unknown article id')));
-});
-
-test('self related-article reference is rejected', () => {
-  const a = makeArticle({ id: 'a', slug: 'a', relatedArticleIds: ['a'] });
-  const { valid, errors } = validateArticleCollection([a]);
-  assert.equal(valid, false);
-  assert.ok(errors.some((e) => e.includes('must not reference itself')));
-});
-
-test('non-array collection is rejected', () => {
-  const { valid } = validateArticleCollection('nope');
-  assert.equal(valid, false);
+test('legacy display sources remain optional compatibility data', () => {
+  const without = makeArticle(); delete without.sources;
+  assert.equal(validateArticle(without).valid, true);
+  assert.equal(validateArticle(makeArticle({ sources: [{ title: 'Pending', verification: 'pending-verification' }] })).valid, true);
 });

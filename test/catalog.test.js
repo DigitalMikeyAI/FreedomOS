@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { Catalog } from '../src/library/catalog.js';
-import { SCHEMA_VERSION } from '../src/library/schema.js';
+import { REVIEW_POLICY_VERSION, SCHEMA_VERSION } from '../src/library/schema.js';
 
 function makeArticle(overrides = {}) {
   return {
@@ -20,13 +20,30 @@ function makeArticle(overrides = {}) {
     topic: 'Soil Basics',
     experienceLevel: 'beginner',
     learningObjectives: ['x'],
-    content: [{ type: 'paragraph', text: 'body' }],
+    content: [{ id: 'content-001', type: 'paragraph', text: 'body' }],
+    traditionalMethods: [],
+    modernMethods: [],
+    safetyConsiderations: [],
+    sourceReferences: [],
+    claims: [],
+    evidenceLinks: [],
+    claimAssessments: [],
+    safetyClassification: {
+      riskLevel: 'unassessed',
+      actionability: 'unassessed',
+      domainTags: [],
+      rationale: 'Not assessed.',
+      assessedBy: null,
+      assessedAt: null,
+    },
     sources: [],
     relatedArticleIds: [],
     relatedToolIds: [],
     contentVersion: 1,
+    reviewPolicyVersion: REVIEW_POLICY_VERSION,
     reviewStatus: 'draft',
     lastReviewedDate: null,
+    publicationStatus: 'unpublished',
     ...overrides,
   };
 }

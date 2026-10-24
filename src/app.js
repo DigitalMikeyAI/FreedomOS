@@ -16,6 +16,7 @@ import {
 } from './ui/render.js';
 import { escapeHtml } from './library/safe-text.js';
 import seedArticles from './content/index.js';
+import { evidenceBundle } from './content/sources.js';
 
 /**
  * Parse a hash route string into a structured route.
@@ -66,7 +67,7 @@ export class App {
   constructor(articles) {
     // Catalog validates the collection and throws with actionable errors if the
     // content is malformed. Startup failing loudly here is intentional.
-    this.catalog = new Catalog(articles);
+    this.catalog = new Catalog(articles, { evidenceBundle });
   }
 
   /** The home view: welcome + category grid. */
