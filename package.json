@@ -1,0 +1,22 @@
+{
+  "name": "freedomos",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FreedomOS - AI-assisted knowledge and operating platform for self-reliant living. Milestone 0.1: Freedom Library.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test",
+    "start": "node tools/serve.js",
+    "serve": "node tools/serve.js"
+  },
+  "keywords": [
+    "freedomos",
+    "homesteading",
+    "self-reliance",
+    "knowledge-library"
+  ],
+  "license": "UNLICENSED"
+}
