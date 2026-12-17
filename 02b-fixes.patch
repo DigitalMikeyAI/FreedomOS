@@ -1,0 +1,70 @@
+diff --git a/src/library/reader-projection.js b/src/library/reader-projection.js
+index 7df3205..7ce22e7 100644
+--- a/src/library/reader-projection.js
++++ b/src/library/reader-projection.js
+@@ -75,7 +75,7 @@ function derivePublicSources(article, evidenceBundle) {
+     const hasPass = checks.some((c) => c.result === 'passed' && !c.revokedAt);
+     results.push({
+       title: source.title ?? '',
+-      author: source.provenance?.attribution ?? null,
++      author: source.bibliographic?.authors?.join(', ') || null,
+       url: source.bibliographic?.url ?? null,
+       verification: hasPass ? 'verified' : 'pending-verification',
+     });
+diff --git a/src/ui/render.js b/src/ui/render.js
+index 5529984..0a22450 100644
+--- a/src/ui/render.js
++++ b/src/ui/render.js
+@@ -150,8 +150,9 @@ export function renderArticleView(article, related = [], sources = null) {
+       ? `Last reviewed ${escapeHtml(article.lastReviewedDate)}`
+       : 'Not yet reviewed';
+ 
+-  // Use authoritative sources when provided; fall back to article.sources for preview compatibility.
+-  const displaySources = sources ?? article.sources ?? [];
++  // Only registry-derived sources may be shown. article.sources is legacy compatibility
++  // metadata that the publication fingerprint does not cover, so it is never displayed.
++  const displaySources = Array.isArray(sources) ? sources : [];
+ 
+   return [
+     `<article class="article">`,
+diff --git a/test/app.test.js b/test/app.test.js
+index ff1ac3f..8470ba0 100644
+--- a/test/app.test.js
++++ b/test/app.test.js
+@@ -315,4 +315,11 @@ test('public mode never shows draft content from article.sources compatibility m
+   assert.ok(view.html.includes('Reader Projection Source'), 'Legitimate source should appear');
+   assert.ok(!view.html.includes('FAKE TITLE'), 'Fake title should not appear');
+   assert.ok(!view.html.includes('Fake Author'), 'Fake author should not appear');
+-});
+\ No newline at end of file
++});
++test('public source list shows the registry author, not article.sources', async () => {
++  const scenario = await publishedScenario();
++  scenario.articles[0].sources = [{ title: 'FAKE', author: 'Fake Author', url: 'https://fake.example', verification: 'verified' }];
++  const view = await (await createApp(scenario)).resolve('#/article/published-reader-article');
++  assert.ok(view.html.includes('A. Reviewer'), 'author from the approved source record should appear');
++  assert.ok(!view.html.includes('Fake Author'));
++});
+diff --git a/test/render.test.js b/test/render.test.js
+index 4f1a0dd..e832d2e 100644
+--- a/test/render.test.js
++++ b/test/render.test.js
+@@ -156,3 +156,18 @@ test('renderCategoryList renders counts and empty state', () => {
+   assert.ok(html.includes('Land &amp; Ecology'));
+   assert.ok(html.includes('3 articles'));
+ });
++
++test('renderArticleView never falls back to unapproved article.sources', () => {
++  const article = {
++    id: 'x', slug: 'x', title: 'T', summary: 'S', primaryCategory: 'C', topic: 'Topic',
++    experienceLevel: 'beginner', learningObjectives: ['obj'],
++    content: [{ type: 'paragraph', text: 'body' }],
++    sources: [{ title: 'LEGACY UNAPPROVED', author: 'Nobody', url: 'https://legacy.example', verification: 'verified' }],
++    contentVersion: 1, reviewStatus: 'draft', lastReviewedDate: null,
++  };
++  for (const html of [renderArticleView(article, []), renderArticleView(article, [], null)]) {
++    assert.ok(!html.includes('LEGACY UNAPPROVED'));
++    assert.ok(!html.includes('legacy.example'));
++    assert.ok(html.includes('No sources listed.'));
++  }
++});

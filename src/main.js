@@ -38,10 +38,10 @@ export function activateSkipLink(event, root) {
 }
 
 /** Render one route and always clear the busy state, even on failure. */
-export function renderRoute(app, root, titleEl, hash) {
+export async function renderRoute(app, root, titleEl, hash) {
   root.setAttribute('aria-busy', 'true');
   try {
-    const view = app.resolve(hash);
+    const view = await app.resolve(hash);
     root.innerHTML = view.html;
     if (titleEl) titleEl.textContent = view.title;
     return view;
@@ -55,7 +55,7 @@ export function renderRoute(app, root, titleEl, hash) {
   }
 }
 
-function start() {
+async function start() {
   const root = document.getElementById('app-content');
   const titleEl = document.querySelector('title');
   const searchForm = document.getElementById('search-form');
@@ -66,16 +66,30 @@ function start() {
 
   let app;
   try {
-    app = createApp();
+    app = await createApp({ origin: location.origin });
   } catch (err) {
     mountError(root, (err && err.message) || String(err));
     return;
   }
 
-  function render() {
-    renderRoute(app, root, titleEl, location.hash);
-    root.focus({ preventScroll: false });
-    window.scrollTo(0, 0);
+  let renderSequence = 0;
+  async function render() {
+    const sequence = ++renderSequence;
+    root.setAttribute('aria-busy', 'true');
+    try {
+      const view = await app.resolve(location.hash);
+      // Repair 3: check sequence BEFORE committing DOM changes
+      if (sequence !== renderSequence) return;
+      root.innerHTML = view.html;
+      if (titleEl) titleEl.textContent = view.title;
+      if (sequence !== renderSequence) return;
+      root.setAttribute('aria-busy', 'false');
+      root.focus({ preventScroll: false });
+      window.scrollTo(0, 0);
+    } catch {
+      if (sequence !== renderSequence) return;
+      root.setAttribute('aria-busy', 'false');
+    }
   }
 
   // Hash routing: the browser updates location.hash on anchor clicks with
@@ -93,6 +107,15 @@ function start() {
       location.hash = `#/search?q=${encodeURIComponent(q)}`;
     });
   }
+
+  root.addEventListener('click', (event) => {
+    const action = event.target?.closest?.('[data-preview-action]')?.dataset?.previewAction;
+    if (action === 'activate' && app.activatePreview()) render();
+    if (action === 'exit') {
+      app.exitPreview();
+      render();
+    }
+  });
 
   // Initial render.
   if (!location.hash) location.hash = '#/';

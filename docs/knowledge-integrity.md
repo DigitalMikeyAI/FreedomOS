@@ -1,8 +1,8 @@
 # FreedomOS Knowledge Integrity Policy
 
-Status: **approved architecture for Milestone 0.2A**. This milestone builds the
-contracts and decision rules. It does not yet implement the public reader filter,
-preview mode, or approved-only export planned for Milestone 0.2B.
+Status: **implemented through Milestone 0.2B for the local reader**. Milestone
+0.2A defines the contracts and decision rules; Milestone 0.2B applies one awaited
+publication-aware projection to every local reader discovery and article route.
 
 ## Source identity and source verification
 
@@ -139,7 +139,14 @@ authenticated, auditable review system; authentication is outside Milestone
 
 ## Compatibility boundary
 
-The current local prototype continues to display the three migrated drafts and
-their unresolved-source warnings through a small rendering adapter. This is only
-for prototype continuity. It is not reader-mode filtering and must not be
-interpreted as publication approval.
+The public reader projection contains only exact revisions authorized through
+`authorizePublication()`. The three migrated drafts therefore do not appear in
+public mode. A deliberate editorial preview is available only when the actual
+application origin is loopback; it remains visibly marked as unpublished and
+unverified and never changes publication records.
+
+Client-side projection is **not** a confidentiality or deployment boundary. The
+development JavaScript bundle still contains unpublished article and source
+records, so this repository must not be represented as safe for public hosting.
+An approved-only static export remains a separately gated future deployment step.
+No production deployment is provided by Milestone 0.2B.

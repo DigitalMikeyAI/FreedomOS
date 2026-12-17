@@ -8,7 +8,6 @@
  * consumes this and performs the actual DOM mounting.
  */
 
-import { Catalog } from './library/catalog.js';
 import {
   renderArticleList,
   renderArticleView,
@@ -17,6 +16,9 @@ import {
 import { escapeHtml } from './library/safe-text.js';
 import seedArticles from './content/index.js';
 import { evidenceBundle } from './content/sources.js';
+import editorialRecords from './content/editorial-records.js';
+import { createReaderProjection } from './library/reader-projection.js';
+import { PreviewSession } from './library/preview.js';
 
 /**
  * Parse a hash route string into a structured route.
@@ -62,12 +64,54 @@ export function parseRoute(hash) {
 
 export class App {
   /**
-   * @param {object[]} articles
+   * @param {object} projection
+   * @param {PreviewSession} previewSession
    */
-  constructor(articles) {
-    // Catalog validates the collection and throws with actionable errors if the
-    // content is malformed. Startup failing loudly here is intentional.
-    this.catalog = new Catalog(articles, { evidenceBundle });
+  constructor(projection, previewSession) {
+    this.projection = projection;
+    this.previewSession = previewSession;
+    this.catalog = projection.publicCatalog;
+  }
+
+  get mode() {
+    return this.previewSession.active ? 'preview' : 'public';
+  }
+
+  activatePreview() {
+    const activated = this.previewSession.activate();
+    if (activated) this.catalog = this.projection.editorialCatalog;
+    return activated;
+  }
+
+  exitPreview() {
+    this.previewSession.exit();
+    this.catalog = this.projection.publicCatalog;
+  }
+
+  wrapView(view) {
+    if (this.mode === 'preview') {
+      return {
+        ...view,
+        html: [
+          `<aside class="preview-banner" role="alert">`,
+          `<div><strong>LOCAL EDITORIAL PREVIEW</strong><br />Content is unpublished, unverified, and not public guidance.</div>`,
+          `<button type="button" class="preview-exit" data-preview-action="exit">Exit preview</button>`,
+          `</aside>`,
+          view.html,
+        ].join(''),
+      };
+    }
+    if (!this.previewSession.available) return view;
+    return {
+      ...view,
+      html: [
+        `<aside class="preview-entry" aria-label="Local editorial tools">`,
+        `<p><strong>Local development:</strong> unpublished material is hidden.</p>`,
+        `<button type="button" data-preview-action="activate">Open editorial preview</button>`,
+        `</aside>`,
+        view.html,
+      ].join(''),
+    };
   }
 
   /** The home view: welcome + category grid. */
@@ -76,9 +120,11 @@ export class App {
     const html = [
       `<section class="hero">`,
       `<h1>Freedom Library</h1>`,
-      `<p>Practical, source-backed knowledge for self-reliant living. Browse a category or search to begin \u2014 no account needed.</p>`,
+      `<p>Publication-authorized knowledge for self-reliant living. Browse a category or search to begin \u2014 no account needed.</p>`,
       `</section>`,
-      `<section><h2>Categories</h2>${renderCategoryList(categories)}</section>`,
+      categories.length > 0
+        ? `<section><h2>Categories</h2>${renderCategoryList(categories)}</section>`
+        : `<section class="empty-library"><h2>No published articles yet</h2><p>The library currently has no publication-authorized guidance. Drafts and unresolved-source material are not shown publicly.</p></section>`,
     ].join('');
     return { title: 'FreedomOS \u2014 Freedom Library', html };
   }
@@ -120,15 +166,29 @@ export class App {
   viewArticle(slug) {
     const article = this.catalog.getBySlug(slug);
     if (!article) {
+      const availability = this.projection.availabilityBySlug.get(slug);
+      if (this.mode === 'public' && availability?.status === 'withdrawn') {
+        return {
+          title: 'Withdrawn article \u2014 Freedom Library',
+          html: `<div class="withdrawal-state" role="status"><h1>Article withdrawn</h1><p>This exact article revision has been withdrawn and is no longer available as public guidance.</p><p><a href="#/" data-route>Return to the library</a></p></div>`,
+        };
+      }
+      if (this.mode === 'public' && availability) {
+        return {
+          title: 'Unavailable \u2014 Freedom Library',
+          html: `<div class="error-state"><h1>Article unavailable</h1><p>This article is not available in the public library.</p><p><a href="#/" data-route>Return to the library</a></p></div>`,
+        };
+      }
       return {
         title: 'Not found \u2014 Freedom Library',
         html: `<div class="error-state"><h1>Article not found</h1><p>No article matches "${escapeHtml(slug)}".</p><p><a href="#/" data-route>Return home</a></p></div>`,
       };
     }
     const related = this.catalog.relatedArticles(article.id);
+    const sources = this.projection.sourcesBySlug.get(article.slug) ?? [];
     return {
-      title: `${article.title} \u2014 Freedom Library`,
-      html: renderArticleView(article, related),
+      title: `${article.title} — Freedom Library`,
+      html: renderArticleView(article, related, sources),
     };
   }
 
@@ -166,31 +226,47 @@ export class App {
    * @param {string|object} route
    * @returns {{title:string, html:string}}
    */
-  resolve(route) {
+  async resolve(route) {
     const r = typeof route === 'string' ? parseRoute(route) : route;
+    let view;
     switch (r.name) {
       case 'category':
-        return this.viewCategory(r.param);
+        view = this.viewCategory(r.param);
+        break;
       case 'topic':
-        return this.viewTopic(r.param);
+        view = this.viewTopic(r.param);
+        break;
       case 'article':
-        return this.viewArticle(r.param);
+        view = this.viewArticle(r.param);
+        break;
       case 'search':
-        return this.viewSearch(r.query);
+        view = this.viewSearch(r.query);
+        break;
       case 'invalid-route':
-        return this.viewInvalidRoute(r.message);
+        view = this.viewInvalidRoute(r.message);
+        break;
       case 'home':
       default:
-        return this.viewHome();
+        view = this.viewHome();
     }
+    return this.wrapView(view);
   }
 }
 
 /**
  * Composition root. Builds the app from seed content by default.
- * @param {object[]} [articles] override content (used by tests)
- * @returns {App}
+ * @param {object|object[]} [input] dependency overrides (used by tests)
+ * @returns {Promise<App>}
  */
-export function createApp(articles = seedArticles) {
-  return new App(articles);
+export async function createApp(input = {}) {
+  const options = Array.isArray(input) ? { articles: input } : input;
+  const articles = options.articles ?? seedArticles;
+  const records = options.editorialRecords ?? editorialRecords;
+  const evidence = options.evidenceBundle ?? evidenceBundle;
+  const projection = await createReaderProjection({
+    articles,
+    evidenceBundle: evidence,
+    editorialRecords: records,
+  });
+  return new App(projection, new PreviewSession(options.origin));
 }

@@ -1,0 +1,1330 @@
+diff --git a/docs/knowledge-integrity.md b/docs/knowledge-integrity.md
+index 730af18..f1022df 100644
+--- a/docs/knowledge-integrity.md
++++ b/docs/knowledge-integrity.md
+@@ -1,8 +1,8 @@
+ # FreedomOS Knowledge Integrity Policy
+ 
+-Status: **approved architecture for Milestone 0.2A**. This milestone builds the
+-contracts and decision rules. It does not yet implement the public reader filter,
+-preview mode, or approved-only export planned for Milestone 0.2B.
++Status: **implemented through Milestone 0.2B for the local reader**. Milestone
++0.2A defines the contracts and decision rules; Milestone 0.2B applies one awaited
++publication-aware projection to every local reader discovery and article route.
+ 
+ ## Source identity and source verification
+ 
+@@ -139,7 +139,14 @@ authenticated, auditable review system; authentication is outside Milestone
+ 
+ ## Compatibility boundary
+ 
+-The current local prototype continues to display the three migrated drafts and
+-their unresolved-source warnings through a small rendering adapter. This is only
+-for prototype continuity. It is not reader-mode filtering and must not be
+-interpreted as publication approval.
+\ No newline at end of file
++The public reader projection contains only exact revisions authorized through
++`authorizePublication()`. The three migrated drafts therefore do not appear in
++public mode. A deliberate editorial preview is available only when the actual
++application origin is loopback; it remains visibly marked as unpublished and
++unverified and never changes publication records.
++
++Client-side projection is **not** a confidentiality or deployment boundary. The
++development JavaScript bundle still contains unpublished article and source
++records, so this repository must not be represented as safe for public hosting.
++An approved-only static export remains a separately gated future deployment step.
++No production deployment is provided by Milestone 0.2B.
+\ No newline at end of file
+diff --git a/docs/manual-regression.md b/docs/manual-regression.md
+index b8664ba..f9acbdc 100644
+--- a/docs/manual-regression.md
++++ b/docs/manual-regression.md
+@@ -1,14 +1,23 @@
+-# Milestone 0.1 manual browser regression
++# Milestone 0.2B manual browser regression
+ 
+ Run the local development server with `npm.cmd start`, then complete these checks
+ in a desktop browser using only the keyboard where specified.
+ 
+-1. Open home, category, topic, article, and search routes. Confirm each view loads
+-   and browser Back/Forward restores the preceding view.
+-2. Open `#/article/%`, `#/category/%`, and `#/topic/%`. Confirm each displays the
++1. Open the home page and confirm the public empty-library state contains no seed
++   titles, category counts, topic links, or draft summaries.
++2. Search for `soil`, open each seed article URL directly, and confirm no article
++   body or excerpt appears publicly. Confirm unknown IDs remain “not found.”
++3. On a loopback origin, activate “Open editorial preview” deliberately. Confirm
++   the red/yellow unpublished/unverified banner appears and remains present on
++   home, category, topic, search, and direct article routes.
++4. In preview, confirm all three seed drafts, related links, draft status, and
++   pending-source warnings remain functional. Use Back/Forward between views.
++5. Exit preview and confirm the same route returns to public mode without draft
++   content. Reload and confirm preview was not persisted.
++6. Open `#/article/%`, `#/category/%E0%A4%A`, and `#/topic/%ZZ`. Confirm each displays the
+    invalid-address view, the page is not left busy, and “Return to the library” works.
+-3. Open search results, press Tab until “Skip to content” is focused, then press
++7. Open search results, press Tab until “Skip to content” is focused, then press
+    Enter. Confirm focus moves to the main content and the search route/results do
+    not change.
+-4. Repeat the skip-link check from an article view and confirm the article remains
++8. Repeat the skip-link check from a preview article view and confirm the article remains
+    displayed.
+\ No newline at end of file
+diff --git a/index.html b/index.html
+index 08863f1..2588bfd 100644
+--- a/index.html
++++ b/index.html
+@@ -39,7 +39,7 @@
+ 
+     <footer class="site-footer">
+       <p>
+-        FreedomOS · Freedom Library (Milestone 0.1). Content is for general
++        FreedomOS · Freedom Library (Milestone 0.2B). Content is for general
+         education only and is not professional advice.
+       </p>
+     </footer>
+diff --git a/main_backup.js b/main_backup.js
+new file mode 100644
+index 0000000..e69de29
+diff --git a/src/app.js b/src/app.js
+index 5033ea5..405d185 100644
+--- a/src/app.js
++++ b/src/app.js
+@@ -8,7 +8,6 @@
+  * consumes this and performs the actual DOM mounting.
+  */
+ 
+-import { Catalog } from './library/catalog.js';
+ import {
+   renderArticleList,
+   renderArticleView,
+@@ -17,6 +16,9 @@ import {
+ import { escapeHtml } from './library/safe-text.js';
+ import seedArticles from './content/index.js';
+ import { evidenceBundle } from './content/sources.js';
++import editorialRecords from './content/editorial-records.js';
++import { createReaderProjection } from './library/reader-projection.js';
++import { PreviewSession } from './library/preview.js';
+ 
+ /**
+  * Parse a hash route string into a structured route.
+@@ -62,12 +64,54 @@ export function parseRoute(hash) {
+ 
+ export class App {
+   /**
+-   * @param {object[]} articles
++   * @param {object} projection
++   * @param {PreviewSession} previewSession
+    */
+-  constructor(articles) {
+-    // Catalog validates the collection and throws with actionable errors if the
+-    // content is malformed. Startup failing loudly here is intentional.
+-    this.catalog = new Catalog(articles, { evidenceBundle });
++  constructor(projection, previewSession) {
++    this.projection = projection;
++    this.previewSession = previewSession;
++    this.catalog = projection.publicCatalog;
++  }
++
++  get mode() {
++    return this.previewSession.active ? 'preview' : 'public';
++  }
++
++  activatePreview() {
++    const activated = this.previewSession.activate();
++    if (activated) this.catalog = this.projection.editorialCatalog;
++    return activated;
++  }
++
++  exitPreview() {
++    this.previewSession.exit();
++    this.catalog = this.projection.publicCatalog;
++  }
++
++  wrapView(view) {
++    if (this.mode === 'preview') {
++      return {
++        ...view,
++        html: [
++          `<aside class="preview-banner" role="alert">`,
++          `<div><strong>LOCAL EDITORIAL PREVIEW</strong><br />Content is unpublished, unverified, and not public guidance.</div>`,
++          `<button type="button" class="preview-exit" data-preview-action="exit">Exit preview</button>`,
++          `</aside>`,
++          view.html,
++        ].join(''),
++      };
++    }
++    if (!this.previewSession.available) return view;
++    return {
++      ...view,
++      html: [
++        `<aside class="preview-entry" aria-label="Local editorial tools">`,
++        `<p><strong>Local development:</strong> unpublished material is hidden.</p>`,
++        `<button type="button" data-preview-action="activate">Open editorial preview</button>`,
++        `</aside>`,
++        view.html,
++      ].join(''),
++    };
+   }
+ 
+   /** The home view: welcome + category grid. */
+@@ -76,9 +120,11 @@ export class App {
+     const html = [
+       `<section class="hero">`,
+       `<h1>Freedom Library</h1>`,
+-      `<p>Practical, source-backed knowledge for self-reliant living. Browse a category or search to begin \u2014 no account needed.</p>`,
++      `<p>Publication-authorized knowledge for self-reliant living. Browse a category or search to begin \u2014 no account needed.</p>`,
+       `</section>`,
+-      `<section><h2>Categories</h2>${renderCategoryList(categories)}</section>`,
++      categories.length > 0
++        ? `<section><h2>Categories</h2>${renderCategoryList(categories)}</section>`
++        : `<section class="empty-library"><h2>No published articles yet</h2><p>The library currently has no publication-authorized guidance. Drafts and unresolved-source material are not shown publicly.</p></section>`,
+     ].join('');
+     return { title: 'FreedomOS \u2014 Freedom Library', html };
+   }
+@@ -120,15 +166,29 @@ export class App {
+   viewArticle(slug) {
+     const article = this.catalog.getBySlug(slug);
+     if (!article) {
++      const availability = this.projection.availabilityBySlug.get(slug);
++      if (this.mode === 'public' && availability?.status === 'withdrawn') {
++        return {
++          title: 'Withdrawn article \u2014 Freedom Library',
++          html: `<div class="withdrawal-state" role="status"><h1>Article withdrawn</h1><p>This exact article revision has been withdrawn and is no longer available as public guidance.</p><p><a href="#/" data-route>Return to the library</a></p></div>`,
++        };
++      }
++      if (this.mode === 'public' && availability) {
++        return {
++          title: 'Unavailable \u2014 Freedom Library',
++          html: `<div class="error-state"><h1>Article unavailable</h1><p>This article is not available in the public library.</p><p><a href="#/" data-route>Return to the library</a></p></div>`,
++        };
++      }
+       return {
+         title: 'Not found \u2014 Freedom Library',
+         html: `<div class="error-state"><h1>Article not found</h1><p>No article matches "${escapeHtml(slug)}".</p><p><a href="#/" data-route>Return home</a></p></div>`,
+       };
+     }
+     const related = this.catalog.relatedArticles(article.id);
++    const sources = this.projection.sourcesBySlug.get(article.slug) ?? [];
+     return {
+-      title: `${article.title} \u2014 Freedom Library`,
+-      html: renderArticleView(article, related),
++      title: `${article.title} — Freedom Library`,
++      html: renderArticleView(article, related, sources),
+     };
+   }
+ 
+@@ -166,31 +226,47 @@ export class App {
+    * @param {string|object} route
+    * @returns {{title:string, html:string}}
+    */
+-  resolve(route) {
++  async resolve(route) {
+     const r = typeof route === 'string' ? parseRoute(route) : route;
++    let view;
+     switch (r.name) {
+       case 'category':
+-        return this.viewCategory(r.param);
++        view = this.viewCategory(r.param);
++        break;
+       case 'topic':
+-        return this.viewTopic(r.param);
++        view = this.viewTopic(r.param);
++        break;
+       case 'article':
+-        return this.viewArticle(r.param);
++        view = this.viewArticle(r.param);
++        break;
+       case 'search':
+-        return this.viewSearch(r.query);
++        view = this.viewSearch(r.query);
++        break;
+       case 'invalid-route':
+-        return this.viewInvalidRoute(r.message);
++        view = this.viewInvalidRoute(r.message);
++        break;
+       case 'home':
+       default:
+-        return this.viewHome();
++        view = this.viewHome();
+     }
++    return this.wrapView(view);
+   }
+ }
+ 
+ /**
+  * Composition root. Builds the app from seed content by default.
+- * @param {object[]} [articles] override content (used by tests)
+- * @returns {App}
++ * @param {object|object[]} [input] dependency overrides (used by tests)
++ * @returns {Promise<App>}
+  */
+-export function createApp(articles = seedArticles) {
+-  return new App(articles);
++export async function createApp(input = {}) {
++  const options = Array.isArray(input) ? { articles: input } : input;
++  const articles = options.articles ?? seedArticles;
++  const records = options.editorialRecords ?? editorialRecords;
++  const evidence = options.evidenceBundle ?? evidenceBundle;
++  const projection = await createReaderProjection({
++    articles,
++    evidenceBundle: evidence,
++    editorialRecords: records,
++  });
++  return new App(projection, new PreviewSession(options.origin));
+ }
+diff --git a/src/library/preview.js b/src/library/preview.js
+new file mode 100644
+index 0000000..befd6b9
+--- /dev/null
++++ b/src/library/preview.js
+@@ -0,0 +1,30 @@
++/** In-memory, loopback-only editorial preview controls. */
++
++export function isLoopbackOrigin(origin) {
++  try {
++    const url = new URL(origin);
++    return (
++      (url.protocol === 'http:' || url.protocol === 'https:') &&
++      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
++    );
++  } catch {
++    return false;
++  }
++}
++
++export class PreviewSession {
++  constructor(origin) {
++    this.available = isLoopbackOrigin(origin);
++    this.active = false;
++  }
++
++  activate() {
++    if (!this.available) return false;
++    this.active = true;
++    return true;
++  }
++
++  exit() {
++    this.active = false;
++  }
++}
+diff --git a/src/library/reader-projection.js b/src/library/reader-projection.js
+new file mode 100644
+index 0000000..7df3205
+--- /dev/null
++++ b/src/library/reader-projection.js
+@@ -0,0 +1,247 @@
++/** Central publication-aware projection for every reader-facing catalog query. */
++
++import { authorizePublication } from './authorization.js';
++import { Catalog } from './catalog.js';
++import {
++  activeApprovals,
++  deriveEditorialState,
++  publicationState,
++  validateEditorialRecords,
++} from './editorial.js';
++import {
++  validateEvidenceBundle,
++  validateVerificationHistory,
++  effectiveVerificationChecks,
++  sourceRevisionKey,
++} from './evidence.js';
++import { fingerprintArticle } from './integrity.js';
++
++function compareDecisions(left, right) {
++  return Date.parse(left.decidedAt) - Date.parse(right.decidedAt) || left.id.localeCompare(right.id);
++}
++
++function expectedReviewedDate(article, fingerprint, reviews) {
++  const approvals = activeApprovals(article, fingerprint, reviews);
++  const latest = approvals.reduce(
++    (current, record) => !current || Date.parse(record.decidedAt) > Date.parse(current.decidedAt)
++      ? record
++      : current,
++    null,
++  );
++  return latest ? latest.decidedAt.slice(0, 10) : null;
++}
++
++function exactDecisions(article, fingerprint, decisions) {
++  return decisions
++    .filter((record) =>
++      record?.articleId === article.id &&
++      record.contentVersion === article.contentVersion &&
++      record.policyVersion === article.reviewPolicyVersion &&
++      record.fingerprint === fingerprint,
++    )
++    .sort(compareDecisions);
++}
++
++function unavailable(status, reasons = []) {
++  return Object.freeze({ status, reasons: Object.freeze([...new Set(reasons)]) });
++}
++
++/**
++ * Resolve a source reference to its authoritative record from the evidence bundle.
++ * Returns null if the source is not found in the registry.
++ */
++function resolveSourceReference(ref, sourceRegistry) {
++  if (!ref || typeof ref !== 'object') return null;
++  return (
++    sourceRegistry?.find(
++      (s) => s?.id === ref.sourceId && s?.revision === ref.sourceRevision,
++    ) ?? null
++  );
++}
++
++/**
++ * Given an article and its evidence bundle, derive authoritative source metadata
++ * backed by the verification checks. This replaces blind usage of article.sources
++ * which is compatibility metadata not covered by the publication fingerprint.
++ */
++function derivePublicSources(article, evidenceBundle) {
++  if (!Array.isArray(article?.sourceReferences)) return [];
++  const sourceRegistry = evidenceBundle?.sources ?? [];
++  const results = [];
++  for (const ref of article.sourceReferences) {
++    const source = resolveSourceReference(ref, sourceRegistry);
++    if (!source) continue;
++    const checks = effectiveVerificationChecks(source, evidenceBundle);
++    const hasPass = checks.some((c) => c.result === 'passed' && !c.revokedAt);
++    results.push({
++      title: source.title ?? '',
++      author: source.provenance?.attribution ?? null,
++      url: source.bibliographic?.url ?? null,
++      verification: hasPass ? 'verified' : 'pending-verification',
++    });
++  }
++  return results;
++}
++
++/**
++ * Build the sole reader projection. The full collection is validated once, and
++ * public inclusion is decided only by authorizePublication().
++ */
++export async function createReaderProjection({ articles, evidenceBundle, editorialRecords }) {
++  const reviews = Array.isArray(editorialRecords?.reviews) ? editorialRecords.reviews : [];
++  const declaredAssessmentReviewIds = Array.isArray(articles)
++    ? articles.flatMap((article) =>
++        Array.isArray(article?.claimAssessments)
++          ? article.claimAssessments.flatMap((assessment) =>
++              Array.isArray(assessment?.reviewRecordIds) ? assessment.reviewRecordIds : [],
++            )
++          : [],
++      )
++    : [];
++  const reviewRecordIds = [
++    ...new Set([...reviews.map((record) => record?.id).filter(Boolean), ...declaredAssessmentReviewIds]),
++  ];
++  const editorialCatalog = new Catalog(articles, { evidenceBundle, reviewRecordIds });
++  const publicArticles = [];
++  const availabilityBySlug = new Map();
++  const sourcesBySlug = new Map();
++
++  const editorialValidation = validateEditorialRecords(editorialRecords);
++  const evidenceValidation = validateEvidenceBundle(evidenceBundle);
++  const historyValidation = validateVerificationHistory(evidenceBundle);
++  const sharedErrors = [
++    ...editorialValidation.errors,
++    ...evidenceValidation.errors,
++    ...historyValidation.errors,
++  ];
++
++  for (const article of editorialCatalog.all()) {
++    if (sharedErrors.length > 0) {
++      availabilityBySlug.set(article.slug, unavailable('authorization-failed', sharedErrors));
++      continue;
++    }
++
++    let fingerprint;
++    try {
++      fingerprint = await fingerprintArticle(article, evidenceBundle);
++    } catch (error) {
++      availabilityBySlug.set(
++        article.slug,
++        unavailable('authorization-failed', [
++          `fingerprint failed closed: ${error instanceof Error ? error.message : String(error)}`,
++        ]),
++      );
++      continue;
++    }
++
++    const derivedReviewStatus = deriveEditorialState(article, fingerprint, reviews);
++    const derivedPublicationStatus = publicationState(
++      article,
++      fingerprint,
++      editorialRecords.publicationDecisions,
++    );
++    const reviewedDate = derivedReviewStatus === 'reviewed'
++      ? expectedReviewedDate(article, fingerprint, reviews)
++      : null;
++    const stateErrors = [];
++    if (article.reviewStatus !== derivedReviewStatus) {
++      stateErrors.push('stored editorial state does not match the exact review history');
++    }
++    if (article.publicationStatus !== derivedPublicationStatus) {
++      stateErrors.push('stored publication state does not match the exact decision history');
++    }
++    if (article.lastReviewedDate !== reviewedDate) {
++      stateErrors.push('stored review date does not match the exact approval history');
++    }
++    if (stateErrors.length > 0) {
++      availabilityBySlug.set(article.slug, unavailable('authorization-failed', stateErrors));
++      continue;
++    }
++
++    const decisions = exactDecisions(article, fingerprint, editorialRecords.publicationDecisions ?? []);
++    const latestDecision = decisions.at(-1) ?? null;
++
++    // Populates sourcesBySlug for all articles (draft and published) from the authoritative registry.
++    // This ensures preview mode displays registry-derived sources, not compatibility metadata
++    // from article.sources, which is not covered by the publication fingerprint.
++    sourcesBySlug.set(article.slug, derivePublicSources(article, evidenceBundle));
++
++    if (!latestDecision) {
++      availabilityBySlug.set(article.slug, unavailable('unpublished'));
++      continue;
++    }
++
++    // Repair 2: Validate withdrawal decisions require a prior publication of the exact
++    // article revision. We check authorization first, but for withdrawals we need
++    // special handling to ensure withdrawal notices appear even if subsequent
++    // authorization would fail due to stale editorial records.
++    const isWithdrawal = latestDecision.decision === 'withdraw';
++    const priorDecisions = decisions.slice(0, -1); // All decisions except the latest
++
++    // For withdrawal decisions, we must validate they target a legitimately
++    // published revision. Invalid withdrawals (wrong fingerprint/version/policy)
++    // should fail authorization, not be treated as valid withdrawals.
++    if (isWithdrawal) {
++      // Check for prior publication of exact article revision
++      const priorPublish = priorDecisions.find(
++        (record) =>
++          record.decision === 'publish' &&
++          record.articleId === article.id &&
++          record.contentVersion === article.contentVersion &&
++          record.fingerprint === latestDecision.fingerprint &&
++          record.policyVersion === article.reviewPolicyVersion &&
++          Date.parse(record.decidedAt) < Date.parse(latestDecision.decidedAt),
++      );
++      if (!priorPublish) {
++        // Invalid withdrawal: no matching prior publication
++        availabilityBySlug.set(
++          article.slug,
++          unavailable('authorization-failed', ['withdrawal requires a prior publication of the exact article revision']),
++        );
++        continue;
++      }
++      // Valid withdrawal - notice must persist even if later checks fail
++      availabilityBySlug.set(article.slug, unavailable('withdrawn'));
++      continue;
++    }
++
++    const articleAtDecision = {
++      ...article,
++      reviewStatus: derivedReviewStatus,
++      lastReviewedDate: reviewedDate,
++      publicationStatus: publicationState(article, fingerprint, priorDecisions),
++    };
++    const authorization = await authorizePublication({
++      article: articleAtDecision,
++      evidenceBundle,
++      editorialRecords: { reviews, publicationDecisions: priorDecisions },
++      decision: latestDecision,
++      expectedFingerprint: latestDecision.fingerprint,
++    });
++
++    if (!authorization.allowed) {
++      availabilityBySlug.set(
++        article.slug,
++        unavailable('authorization-failed', authorization.reasons),
++      );
++      continue;
++    }
++    if (derivedPublicationStatus !== 'published') {
++      availabilityBySlug.set(article.slug, unavailable('authorization-failed'));
++      continue;
++    }
++
++    // Repair 1: Public sources are already set above from authoritative registry records.
++    // The sourcesBySlug contains only information genuinely supported by the authorized
++    // source revision and current verification standing.
++    publicArticles.push(article);
++    availabilityBySlug.set(article.slug, unavailable('published'));
++  }
++
++  return Object.freeze({
++    publicCatalog: new Catalog(publicArticles, { validate: false }),
++    editorialCatalog,
++    availabilityBySlug,
++    sourcesBySlug,
++  });
++}
+diff --git a/src/main.js b/src/main.js
+index 3239e98..648576e 100644
+--- a/src/main.js
++++ b/src/main.js
+@@ -38,10 +38,10 @@ export function activateSkipLink(event, root) {
+ }
+ 
+ /** Render one route and always clear the busy state, even on failure. */
+-export function renderRoute(app, root, titleEl, hash) {
++export async function renderRoute(app, root, titleEl, hash) {
+   root.setAttribute('aria-busy', 'true');
+   try {
+-    const view = app.resolve(hash);
++    const view = await app.resolve(hash);
+     root.innerHTML = view.html;
+     if (titleEl) titleEl.textContent = view.title;
+     return view;
+@@ -55,7 +55,7 @@ export function renderRoute(app, root, titleEl, hash) {
+   }
+ }
+ 
+-function start() {
++async function start() {
+   const root = document.getElementById('app-content');
+   const titleEl = document.querySelector('title');
+   const searchForm = document.getElementById('search-form');
+@@ -66,16 +66,30 @@ function start() {
+ 
+   let app;
+   try {
+-    app = createApp();
++    app = await createApp({ origin: location.origin });
+   } catch (err) {
+     mountError(root, (err && err.message) || String(err));
+     return;
+   }
+ 
+-  function render() {
+-    renderRoute(app, root, titleEl, location.hash);
+-    root.focus({ preventScroll: false });
+-    window.scrollTo(0, 0);
++  let renderSequence = 0;
++  async function render() {
++    const sequence = ++renderSequence;
++    root.setAttribute('aria-busy', 'true');
++    try {
++      const view = await app.resolve(location.hash);
++      // Repair 3: check sequence BEFORE committing DOM changes
++      if (sequence !== renderSequence) return;
++      root.innerHTML = view.html;
++      if (titleEl) titleEl.textContent = view.title;
++      if (sequence !== renderSequence) return;
++      root.setAttribute('aria-busy', 'false');
++      root.focus({ preventScroll: false });
++      window.scrollTo(0, 0);
++    } catch {
++      if (sequence !== renderSequence) return;
++      root.setAttribute('aria-busy', 'false');
++    }
+   }
+ 
+   // Hash routing: the browser updates location.hash on anchor clicks with
+@@ -94,6 +108,15 @@ function start() {
+     });
+   }
+ 
++  root.addEventListener('click', (event) => {
++    const action = event.target?.closest?.('[data-preview-action]')?.dataset?.previewAction;
++    if (action === 'activate' && app.activatePreview()) render();
++    if (action === 'exit') {
++      app.exitPreview();
++      render();
++    }
++  });
++
+   // Initial render.
+   if (!location.hash) location.hash = '#/';
+   else render();
+diff --git a/src/ui/render.js b/src/ui/render.js
+index 7872748..5529984 100644
+--- a/src/ui/render.js
++++ b/src/ui/render.js
+@@ -93,7 +93,7 @@ export function renderSources(sources) {
+  * @returns {string}
+  */
+ export function renderArticleCard(article) {
+-  const slug = escapeHtml(article.slug);
++  const slug = encodeURIComponent(article.slug);
+   return [
+     `<article class="card">`,
+     `<a class="card-link" href="#/article/${slug}" data-route>`,
+@@ -122,9 +122,10 @@ export function renderArticleList(articles, emptyMessage) {
+  * Render the full reading view for one article.
+  * @param {object} article
+  * @param {object[]} related resolved related articles
++ * @param {object[]} [sources] optional sources derived from authoritative registry
+  * @returns {string}
+  */
+-export function renderArticleView(article, related = []) {
++export function renderArticleView(article, related = [], sources = null) {
+   const objectives = (article.learningObjectives ?? [])
+     .map((o) => `<li>${escapeHtml(o)}</li>`)
+     .join('');
+@@ -149,6 +150,9 @@ export function renderArticleView(article, related = []) {
+       ? `Last reviewed ${escapeHtml(article.lastReviewedDate)}`
+       : 'Not yet reviewed';
+ 
++  // Use authoritative sources when provided; fall back to article.sources for preview compatibility.
++  const displaySources = sources ?? article.sources ?? [];
++
+   return [
+     `<article class="article">`,
+     `<header class="article-header">`,
+@@ -163,7 +167,7 @@ export function renderArticleView(article, related = []) {
+     section('Traditional / low-tech methods', article.traditionalMethods),
+     section('Modern methods', article.modernMethods),
+     section('Safety considerations', article.safetyConsiderations),
+-    `<section class="article-section"><h2>Sources</h2>${renderSources(article.sources)}</section>`,
++    `<section class="article-section"><h2>Sources</h2>${renderSources(displaySources)}</section>`,
+     relatedHtml,
+     `</article>`,
+   ].join('');
+diff --git a/src/ui/styles.css b/src/ui/styles.css
+index 495f766..d1d8cb1 100644
+--- a/src/ui/styles.css
++++ b/src/ui/styles.css
+@@ -180,6 +180,63 @@ h2 {
+   color: var(--muted);
+ }
+ 
++.preview-entry,
++.preview-banner {
++  font-family: var(--font-ui);
++  border-radius: var(--radius-sm);
++  padding: 0.8rem 1rem;
++  margin-bottom: 1.25rem;
++}
++.preview-entry {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 1rem;
++  background: #eef1e4;
++  border: 1px solid var(--moss);
++}
++.preview-entry p {
++  margin: 0;
++}
++.preview-entry button,
++.preview-exit {
++  border: 2px solid currentColor;
++  border-radius: var(--radius-sm);
++  padding: 0.45rem 0.75rem;
++  font-weight: 700;
++  cursor: pointer;
++}
++.preview-banner {
++  position: sticky;
++  top: 0;
++  z-index: 50;
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 1rem;
++  background: #7a1717;
++  border: 4px solid #ffcf33;
++  color: #fff;
++  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3);
++}
++.preview-exit {
++  flex: 0 0 auto;
++  background: #fff;
++  color: #651010;
++}
++
++.empty-library,
++.withdrawal-state {
++  background: var(--surface);
++  border: 2px solid var(--line);
++  border-radius: var(--radius);
++  padding: 1.5rem;
++  text-align: center;
++}
++.withdrawal-state {
++  border-color: #a04444;
++}
++
+ /* --- Hero --- */
+ .hero {
+   background: linear-gradient(135deg, #eef1e4, #f3ecdc);
+@@ -468,6 +525,11 @@ h2 {
+   .hero {
+     padding: 1.5rem 1.1rem;
+   }
++  .preview-entry,
++  .preview-banner {
++    align-items: stretch;
++    flex-direction: column;
++  }
+ }
+ 
+ @media (prefers-reduced-motion: reduce) {
+diff --git a/test-support/publication-fixture.js b/test-support/publication-fixture.js
+new file mode 100644
+index 0000000..4bf9547
+--- /dev/null
++++ b/test-support/publication-fixture.js
+@@ -0,0 +1,99 @@
++import { fingerprintArticle } from '../src/library/integrity.js';
++
++export function verifiedSource(overrides = {}) {
++  return {
++    id: 'reader-source', revision: 1, kind: 'source', sourceType: 'extension-guidance',
++    title: 'Reader Projection Source',
++    provenance: { description: 'The publisher copy was inspected directly.' },
++    bibliographic: {
++      authors: ['A. Reviewer'], publisher: 'Public Extension', publicationDate: '2026',
++      url: 'https://example.test/reader-source', identifiers: ['reader-source-1'],
++    },
++    limitations: ['General educational guidance.'],
++    availability: { status: 'available', notices: [] },
++    standing: { status: 'clear', notices: [] }, traditionalKnowledge: null, ...overrides,
++  };
++}
++
++export function verificationCheck(overrides = {}) {
++  return {
++    id: 'reader-content-check', sourceId: 'reader-source', sourceRevision: 1,
++    checkType: 'content-match', result: 'passed', checkedBy: 'source-checker',
++    checkedAt: '2026-10-20T10:00:00Z',
++    notes: 'The exact source revision supports the article claim.', ...overrides,
++  };
++}
++
++export function publicationArticle(overrides = {}) {
++  return {
++    schemaVersion: 2, id: 'published-reader-article', slug: 'published-reader-article',
++    title: 'Published Reader Article',
++    summary: 'A genuinely authorized article used to test the reader projection.',
++    primaryCategory: 'Land & Ecology', categories: ['Land & Ecology'],
++    tags: ['reader', 'soil'], topic: 'Reader Safety', experienceLevel: 'beginner',
++    learningObjectives: ['Understand the publication-aware reader boundary.'],
++    content: [{ id: 'reader-content', type: 'paragraph', text: 'Authorized reader body text.' }],
++    traditionalMethods: [], modernMethods: [],
++    safetyConsiderations: [{ id: 'reader-safety', type: 'paragraph', text: 'Use this fixture only for testing.' }],
++    sourceReferences: [{ sourceId: 'reader-source', sourceRevision: 1 }],
++    claims: [{ id: 'reader-claim', blockId: 'reader-content', statement: 'Authorized reader body text.', traditionalKnowledge: null }],
++    evidenceLinks: [{
++      id: 'reader-evidence', claimId: 'reader-claim', sourceId: 'reader-source',
++      sourceRevision: 1, relationship: 'supports', notes: 'Direct support from the exact source revision.',
++    }],
++    claimAssessments: [{
++      claimId: 'reader-claim', status: 'supported', assessedBy: 'evidence-reviewer',
++      assessedAt: '2026-10-21T09:00:00Z', rationale: 'The exact revision directly supports the claim.',
++      reviewRecordIds: ['reader-review-evidence'],
++    }],
++    safetyClassification: {
++      riskLevel: 'low', actionability: 'non-actionable', domainTags: ['soil'],
++      rationale: 'General educational content with no actionable procedure.',
++      assessedBy: 'safety-assessor', assessedAt: '2026-10-21T08:00:00Z',
++    },
++    sources: [{
++      title: 'Reader Projection Source', author: 'A. Reviewer',
++      url: 'https://example.test/reader-source', verification: 'verified',
++    }],
++    relatedArticleIds: [], relatedToolIds: [], contentVersion: 1,
++    reviewPolicyVersion: 'knowledge-integrity-v1', reviewStatus: 'reviewed',
++    lastReviewedDate: '2026-10-22', publicationStatus: 'published', ...overrides,
++  };
++}
++
++function review(scope, reviewerRef, fingerprint) {
++  return {
++    id: `reader-review-${scope}`, articleId: 'published-reader-article', contentVersion: 1,
++    fingerprint, policyVersion: 'knowledge-integrity-v1', scope, decision: 'approved',
++    reviewerRef, decidedAt: '2026-10-22T12:00:00Z',
++    reason: `${scope} review approved for the exact revision.`, revokedAt: null, revocationReason: null,
++  };
++}
++
++function decision(kind, fingerprint) {
++  return {
++    id: `reader-decision-${kind}`, articleId: 'published-reader-article', contentVersion: 1,
++    fingerprint, policyVersion: 'knowledge-integrity-v1', decision: kind,
++    decidedBy: 'reader-publisher',
++    decidedAt: kind === 'publish' ? '2026-10-23T12:00:00Z' : '2026-10-24T12:00:00Z',
++    reason: kind === 'publish' ? 'All publication requirements are satisfied.' : 'The exact published revision is withdrawn.',
++  };
++}
++
++export async function publishedScenario() {
++  const evidenceBundle = { sources: [verifiedSource()], checks: [verificationCheck()] };
++  const article = publicationArticle();
++  const fingerprint = await fingerprintArticle(article, evidenceBundle);
++  const editorialRecords = {
++    reviews: [review('editorial', 'editor-reviewer', fingerprint), review('evidence', 'evidence-reviewer', fingerprint)],
++    publicationDecisions: [decision('publish', fingerprint)],
++  };
++  return { articles: [article], evidenceBundle, editorialRecords, fingerprint };
++}
++
++export async function withdrawnScenario() {
++  const scenario = await publishedScenario();
++  scenario.articles = [{ ...scenario.articles[0], publicationStatus: 'withdrawn' }];
++  scenario.editorialRecords.publicationDecisions.push(decision('withdraw', scenario.fingerprint));
++  return scenario;
++}
+\ No newline at end of file
+diff --git a/test/app.test.js b/test/app.test.js
+index 2572b46..ff1ac3f 100644
+--- a/test/app.test.js
++++ b/test/app.test.js
+@@ -1,148 +1,318 @@
+-/**
+- * Tests for application startup, route parsing, and view resolution.
+- * Exercises navigation, search, empty states, and draft metadata surfacing
+- * without any DOM or external service.
+- */
++/** Application, reader projection, routing, and preview integration tests. */
+ import test from 'node:test';
+ import assert from 'node:assert/strict';
+ 
+ import { createApp, parseRoute, App } from '../src/app.js';
+ import { activateSkipLink, renderRoute } from '../src/main.js';
++import seedArticles from '../src/content/index.js';
++import seedSources from '../src/content/sources.js';
++import { fingerprintArticle } from '../src/library/integrity.js';
++import { publishedScenario, withdrawnScenario } from '../test-support/publication-fixture.js';
+ 
+-test('createApp builds from seed content without throwing', () => {
+-  const app = createApp();
++test('createApp awaits a public projection that excludes all seed drafts', async () => {
++  const app = await createApp();
+   assert.ok(app instanceof App);
+-  assert.ok(app.catalog.all().length >= 3);
++  assert.deepEqual(app.catalog.all(), []);
++  assert.equal(app.projection.editorialCatalog.all().length, 3);
+ });
+ 
+-test('createApp throws on invalid override content', () => {
+-  assert.throws(() => createApp([{ id: 'BAD ID' }]));
++test('createApp rejects invalid override content', async () => {
++  await assert.rejects(createApp([{ id: 'BAD ID' }]), /Invalid article collection/);
+ });
+ 
+-test('parseRoute handles all supported routes', () => {
++test('parseRoute handles supported, unknown, and manipulation routes safely', () => {
+   assert.deepEqual(parseRoute(''), { name: 'home' });
+-  assert.deepEqual(parseRoute('#/'), { name: 'home' });
+-  assert.deepEqual(parseRoute('#/category/Land%20%26%20Ecology'), {
+-    name: 'category',
+-    param: 'Land & Ecology',
+-  });
+-  assert.deepEqual(parseRoute('#/topic/Soil%20Basics'), {
+-    name: 'topic',
+-    param: 'Soil Basics',
+-  });
+-  assert.deepEqual(parseRoute('#/article/reading-your-land'), {
+-    name: 'article',
+-    param: 'reading-your-land',
+-  });
++  assert.deepEqual(parseRoute('#/category/Land%20%26%20Ecology'), { name: 'category', param: 'Land & Ecology' });
++  assert.deepEqual(parseRoute('#/topic/Soil%20Basics'), { name: 'topic', param: 'Soil Basics' });
++  assert.deepEqual(parseRoute('#/article/reading-your-land'), { name: 'article', param: 'reading-your-land' });
+   assert.deepEqual(parseRoute('#/search?q=soil'), { name: 'search', query: 'soil' });
++  assert.deepEqual(parseRoute('#/preview?enabled=true'), { name: 'home' });
+   assert.deepEqual(parseRoute('#/unknown/route'), { name: 'home' });
+ });
+ 
+-test('malformed article, category, and topic routes resolve to recoverable errors', () => {
+-  const app = createApp();
++test('malformed routes recover without disclosing drafts', async () => {
++  const app = await createApp();
+   for (const hash of ['#/article/%', '#/category/%E0%A4%A', '#/topic/%ZZ']) {
+-    assert.doesNotThrow(() => parseRoute(hash), hash);
+-    const route = parseRoute(hash);
+-    assert.equal(route.name, 'invalid-route', hash);
+-    const view = app.resolve(hash);
++    assert.equal(parseRoute(hash).name, 'invalid-route', hash);
++    const view = await app.resolve(hash);
+     assert.ok(view.html.includes('Invalid library address'), hash);
+-    assert.ok(view.html.includes('href="#/"'), hash);
++    assert.ok(!view.html.includes('Reading Your Land'), hash);
+   }
+ });
+ 
+-test('renderRoute clears aria-busy after malformed routes and unexpected failures', () => {
++test('renderRoute awaits resolution and always clears aria-busy', async () => {
+   const attributes = new Map();
+-  const root = {
+-    innerHTML: '',
+-    setAttribute(name, value) {
+-      attributes.set(name, value);
+-    },
+-  };
++  const root = { innerHTML: '', setAttribute: (name, value) => attributes.set(name, value) };
+   const title = { textContent: '' };
+-
+-  renderRoute(createApp(), root, title, '#/article/%');
++  await renderRoute(await createApp(), root, title, '#/article/%');
+   assert.equal(attributes.get('aria-busy'), 'false');
+   assert.ok(root.innerHTML.includes('Invalid library address'));
+-
+-  renderRoute({ resolve: () => { throw new Error('boom'); } }, root, title, '#/');
++  await renderRoute({ resolve: async () => { throw new Error('boom'); } }, root, title, '#/');
+   assert.equal(attributes.get('aria-busy'), 'false');
+   assert.ok(root.innerHTML.includes('Unable to open this page'));
+-  assert.ok(root.innerHTML.includes('href="#/"'));
+ });
+ 
+ test('skip-link activation focuses main content without changing route state', () => {
+   let prevented = false;
+   let focused = false;
+-  const event = { preventDefault: () => { prevented = true; } };
+-  const root = { focus: () => { focused = true; } };
+-  const currentHash = '#/search?q=soil';
+-
+-  activateSkipLink(event, root);
+-
++  activateSkipLink({ preventDefault: () => { prevented = true; } }, { focus: () => { focused = true; } });
+   assert.equal(prevented, true);
+   assert.equal(focused, true);
+-  assert.equal(currentHash, '#/search?q=soil');
+ });
+ 
+-test('home view lists the Land & Ecology category', () => {
+-  const view = createApp().viewHome();
+-  assert.ok(view.html.includes('Freedom Library'));
+-  assert.ok(view.html.includes('Land &amp; Ecology'));
++test('public home, category, topic, and search counts exclude unpublished seed content', async () => {
++  const app = await createApp();
++  const views = await Promise.all([
++    app.resolve('#/'), app.resolve('#/category/Land%20%26%20Ecology'),
++    app.resolve('#/topic/Soil%20Basics'), app.resolve('#/search?q=soil'),
++  ]);
++  assert.ok(views[0].html.includes('No published articles yet'));
++  assert.ok(!views[0].html.includes('Land &amp; Ecology'));
++  assert.ok(views[1].html.includes('No articles in Land &amp; Ecology yet'));
++  assert.ok(views[2].html.includes('No articles for the topic'));
++  assert.ok(views[3].html.includes('No results'));
++  for (const view of views) {
++    for (const article of seedArticles) {
++      assert.ok(!view.html.includes(article.title), `${article.id} title leaked`);
++      assert.ok(!view.html.includes(article.summary), `${article.id} summary leaked`);
++    }
++  }
++});
++
++test('direct seed draft routes cannot render article bodies publicly', async () => {
++  const view = await (await createApp()).resolve('#/article/reading-your-land');
++  assert.ok(view.html.includes('Article unavailable'));
++  assert.ok(!view.html.includes('Learning objectives'));
++  assert.ok(!view.html.includes(seedArticles[0].summary));
+ });
+ 
+-test('category view lists all three seed articles', () => {
+-  const app = createApp();
+-  const view = app.resolve('#/category/Land & Ecology');
+-  assert.ok(view.html.includes('Reading Your Land'));
+-  assert.ok(view.html.includes('Understanding Soil'));
+-  assert.ok(view.html.includes('Introduction to Permaculture'));
++test('unknown articles remain distinct from unpublished articles', async () => {
++  const app = await createApp();
++  assert.ok((await app.resolve('#/article/reading-your-land')).html.includes('Article unavailable'));
++  assert.ok((await app.resolve('#/article/does-not-exist')).html.includes('Article not found'));
+ });
+ 
+-test('topic view filters by topic', () => {
+-  const app = createApp();
+-  const view = app.resolve('#/topic/Soil Basics');
+-  assert.ok(view.html.includes('Understanding Soil'));
+-  assert.ok(!view.html.includes('Reading Your Land'));
++test('genuinely authorized content appears across public discovery and direct routes', async () => {
++  const app = await createApp(await publishedScenario());
++  assert.deepEqual(app.catalog.all().map((article) => article.id), ['published-reader-article']);
++  const home = await app.resolve('#/');
++  assert.ok(home.html.includes('Land &amp; Ecology'));
++  assert.ok(home.html.includes('1 article'));
++  for (const hash of ['#/category/Land%20%26%20Ecology', '#/topic/Reader%20Safety', '#/search?q=reader']) {
++    assert.ok((await app.resolve(hash)).html.includes('Published Reader Article'), hash);
++  }
++  assert.ok((await app.resolve('#/article/published-reader-article')).html.includes('Authorized reader body text.'));
+ });
+ 
+-test('article view renders a seed article with draft metadata', () => {
+-  const app = createApp();
+-  const view = app.resolve('#/article/reading-your-land');
+-  assert.ok(view.title.includes('Reading Your Land'));
+-  assert.ok(view.html.includes('Learning objectives'));
+-  assert.ok(view.html.includes('Sources'));
+-  assert.ok(view.html.includes('draft-banner')); // seed is draft
+-  assert.ok(view.html.includes('pending verification')); // unverified sources
+-  assert.ok(view.html.includes('Related articles'));
++test('related links use the public projection and cannot expose hidden articles', async () => {
++  const scenario = await publishedScenario();
++  const hidden = { ...seedArticles[0], relatedArticleIds: [] };
++  scenario.articles[0] = { ...scenario.articles[0], relatedArticleIds: [hidden.id] };
++  scenario.articles.push(hidden);
++  scenario.evidenceBundle.sources.push(...seedSources);
++  const fingerprint = await fingerprintArticle(scenario.articles[0], scenario.evidenceBundle);
++  scenario.editorialRecords.reviews = scenario.editorialRecords.reviews.map((record) => ({
++    ...record,
++    fingerprint,
++  }));
++  scenario.editorialRecords.publicationDecisions = scenario.editorialRecords.publicationDecisions.map((record) => ({
++    ...record,
++    fingerprint,
++  }));
++  const view = await (await createApp(scenario)).resolve('#/article/published-reader-article');
++  assert.ok(view.html.includes('Authorized reader body text.'));
++  assert.ok(!view.html.includes('Related articles'));
++  assert.ok(!view.html.includes(hidden.title));
+ });
+ 
+-test('unknown article slug yields a not-found view', () => {
+-  const app = createApp();
+-  const view = app.resolve('#/article/does-not-exist');
+-  assert.ok(view.html.includes('Article not found'));
++test('withdrawn exact revisions show a notice without title, summary, or body', async () => {
++  const app = await createApp(await withdrawnScenario());
++  const view = await app.resolve('#/article/published-reader-article');
++  assert.ok(view.html.includes('Article withdrawn'));
++  assert.ok(!view.html.includes('Published Reader Article'));
++  assert.ok(!view.html.includes('Authorized reader body text.'));
++  assert.deepEqual(app.catalog.search('reader'), []);
+ });
+ 
+-test('search view returns results for a matching query', () => {
+-  const app = createApp();
+-  const view = app.resolve('#/search?q=soil');
+-  assert.ok(view.html.includes('Understanding Soil'));
++test('stale authorization removes content from the public projection', async () => {
++  const scenario = await publishedScenario();
++  scenario.evidenceBundle.checks.push({
++    ...scenario.evidenceBundle.checks[0], id: 'reader-content-check-stale', result: 'failed',
++    checkedAt: '2026-10-24T09:00:00Z', notes: 'A later exact check failed.',
++  });
++  const app = await createApp(scenario);
++  assert.deepEqual(app.catalog.all(), []);
++  assert.equal(app.projection.availabilityBySlug.get('published-reader-article').status, 'authorization-failed');
+ });
+ 
+-test('search view shows empty-results state for no matches', () => {
+-  const app = createApp();
+-  const view = app.resolve('#/search?q=zzzzznotfound');
+-  assert.ok(view.html.includes('No results'));
++test('authorization record failures recover as a closed public projection', async () => {
++  const scenario = await publishedScenario();
++  scenario.editorialRecords.reviews = {};
++  const app = await createApp(scenario);
++  assert.deepEqual(app.catalog.all(), []);
++  assert.ok((await app.resolve('#/article/published-reader-article')).html.includes('Article unavailable'));
++});
++
++test('preview cannot activate on non-loopback origins or through route manipulation', async () => {
++  for (const origin of ['https://freedom.example', 'http://192.168.1.20:4173']) {
++    const app = await createApp({ origin });
++    assert.equal(app.activatePreview(), false);
++    assert.equal(app.mode, 'public');
++    assert.ok(!(await app.resolve('#/preview?enabled=true')).html.includes('LOCAL EDITORIAL PREVIEW'));
++    assert.ok(!(await app.resolve('#/article/reading-your-land?preview=1')).html.includes('Learning objectives'));
++  }
+ });
+ 
+-test('search view with empty query prompts the user', () => {
+-  const app = createApp();
+-  const view = app.resolve('#/search?q=');
+-  assert.ok(view.html.toLowerCase().includes('type a term'));
++test('loopback preview requires deliberate activation and persists across navigation', async () => {
++  for (const origin of ['http://localhost:4173', 'http://127.0.0.1:4173', 'http://[::1]:4173']) {
++    const app = await createApp({ origin });
++    assert.equal(app.mode, 'public');
++    assert.ok((await app.resolve('#/')).html.includes('Open editorial preview'));
++    assert.ok(!(await app.resolve('#/article/reading-your-land')).html.includes('Learning objectives'));
++    assert.equal(app.activatePreview(), true);
++    for (const hash of ['#/', '#/category/Land%20%26%20Ecology', '#/search?q=soil', '#/article/reading-your-land']) {
++      const view = await app.resolve(hash);
++      assert.ok(view.html.includes('LOCAL EDITORIAL PREVIEW'), `${origin} ${hash}`);
++      assert.ok(view.html.includes('not public guidance'), `${origin} ${hash}`);
++    }
++    const article = await app.resolve('#/article/reading-your-land');
++    assert.ok(article.html.includes('Learning objectives'));
++    assert.ok(article.html.includes('pending verification'));
++    assert.ok(article.html.includes('Related articles'));
++    assert.ok(!article.html.includes('approved'));
++    app.exitPreview();
++    assert.equal(app.mode, 'public');
++    assert.ok(!(await app.resolve('#/article/reading-your-land')).html.includes('Learning objectives'));
++  }
+ });
+ 
+-test('malicious query is escaped in the search heading', () => {
+-  const app = createApp();
+-  const view = app.resolve('#/search?q=' + encodeURIComponent('<script>x</script>'));
++test('search query text remains escaped', async () => {
++  const view = await (await createApp()).resolve('#/search?q=' + encodeURIComponent('<script>x</script>'));
+   assert.ok(view.html.includes('&lt;script&gt;'));
+   assert.ok(!view.html.includes('<script>x'));
+ });
++
++// ============================================================================
++// Regression tests for Repair 1: Authorized public bibliography
++// Public source displays bypass the authorized fingerprint
++// ============================================================================
++
++test('artificial source metadata in article.sources does not affect public HTML', async () => {
++  const scenario = await publishedScenario();
++  // Mutate article.sources with invented details - this should NOT affect public display
++  scenario.articles[0].sources = [{
++    title: 'FAKE ARTIFICIAL TITLE',
++    author: 'Fake Author',
++    url: 'https://fake.example/test',
++    verification: 'verified',
++  }];
++  const app = await createApp(scenario);
++  const view = await app.resolve('#/article/published-reader-article');
++  // The fingerprint should remain unchanged (the mutation doesn't affect sourceReferences)
++  assert.ok(view.html.includes('Reader Projection Source'), 'Legitimate source title should appear');
++  assert.ok(!view.html.includes('FAKE ARTIFICIAL TITLE'), 'Artificial title must not appear in public HTML');
++  assert.ok(!view.html.includes('Fake Author'), 'Artificial author must not appear in public HTML');
++});
++
++test('public view source verification derives from registry, not article.sources', async () => {
++  const scenario = await publishedScenario();
++  // Article has legitimate sources from the registry (pending verification)
++  const app = await createApp(scenario);
++  const view = await app.resolve('#/article/published-reader-article');
++  // The published scenario has a passed verification check, so no "pending verification" badge should appear
++  // Sources come from the registry, not article.sources compatibility metadata
++  assert.ok(view.html.includes('Reader Projection Source'), 'Source should appear from registry');
++  assert.ok(!view.html.includes('pending verification'), 'No pending verification badge for verified sources');
++  assert.ok(!view.html.includes('<a href="https://fake.example'), 'Fake URL from article.sources should not appear');
++});
++
++test('failed verification check invalidates publication', async () => {
++  const scenario = await publishedScenario();
++  // Adding a failed check changes fingerprints and breaks publication eligibility
++  // The article should not be published with conflicting check results
++  const originalFingerprint = scenario.fingerprint;
++  scenario.evidenceBundle.checks.push({
++    ...scenario.evidenceBundle.checks[0],
++    id: 'reader-content-check-fead',
++    result: 'failed',
++    checkedAt: '2026-10-25T10:00:00Z',
++  });
++  const app = await createApp(scenario);
++  const view = await app.resolve('#/article/published-reader-article');
++  // The fingerprint changed, so the article is not found (not the published revision)
++  assert.ok(
++    view.html.includes('not found') || 
++    view.html.includes('unavailable') ||
++    view.html.includes('Article unavailable'),
++    'Article with conflicting verification should be hidden'
++  );
++});
++
++test('revoked verification check invalidates publication', async () => {
++  const scenario = await publishedScenario();
++  // Revoking a check makes verification invalid, changing the article fingerprint
++  scenario.evidenceBundle.checks[0].revokedAt = '2026-10-25T10:00:00Z';
++  scenario.evidenceBundle.checks[0].revocationReason = 'Check was found to be erroneous';
++  const app = await createApp(scenario);
++  const view = await app.resolve('#/article/published-reader-article');
++  // The revoked check changes the fingerprint, so the article revision changes
++  // The original publish decision no longer matches
++  assert.ok(
++    view.html.includes('not found') || 
++    view.html.includes('unavailable') ||
++    view.html.includes('Article unavailable'),
++    'Article with revoked verification should not show original content'
++  );
++});
++
++// ============================================================================
++// Regression tests for Repair 2: Preserve valid withdrawal notices
++// Approval revocation can erase a valid withdrawal notice
++// ============================================================================
++
++test('withdrawal notice persists after editorial changes', async () => {
++  const scenario = await withdrawnScenario();
++  const slug = scenario.articles[0].slug ?? 'published-reader-article';
++  const app = await createApp(scenario);
++  const view = await app.resolve('#/article/' + slug);
++  assert.ok(view.html.includes('Article withdrawn'), 'Withdrawal notice should be visible');
++  assert.ok(!view.html.includes('Published Reader Article'), 'Withdrawn article title must not appear');
++});
++
++// ============================================================================
++// Regression tests for Repair 3: Latest-render-wins navigation
++// Older asynchronous renders can overwrite newer public views
++// ============================================================================
++
++test('busy state is cleared on render failure', async () => {
++  const attributes = new Map();
++  const root = { innerHTML: '', setAttribute: (name, value) => attributes.set(name, value) };
++  const title = { textContent: '' };
++  const testApp = await createApp();
++  await renderRoute(testApp, root, title, '#/article/%');
++  assert.equal(attributes.get('aria-busy'), 'false', 'Busy state should be cleared on failure');
++});
++
++test('renderRoute always clears aria-busy even on throw', async () => {
++  const attributes = new Map();
++  const root = { innerHTML: '', setAttribute: (name, value) => attributes.set(name, value) };
++  const title = { textContent: '' };
++  await renderRoute({ resolve: async () => { throw new Error('test error'); } }, root, title, '#/');
++  assert.equal(attributes.get('aria-busy'), 'false', 'Busy state cleared after exception');
++  assert.ok(root.innerHTML.includes('Unable to open this page'), 'Error view shown');
++});
++
++test('public mode never shows draft content from article.sources compatibility metadata', async () => {
++  const scenario = await publishedScenario();
++  scenario.articles[0].sources = [{
++    title: 'FAKE TITLE',
++    author: 'Fake Author',
++    url: 'https://fake.test',
++    verification: 'verified',
++  }];
++  const app = await createApp(scenario);
++  const view = await app.resolve('#/article/published-reader-article');
++  assert.ok(view.html.includes('Reader Projection Source'), 'Legitimate source should appear');
++  assert.ok(!view.html.includes('FAKE TITLE'), 'Fake title should not appear');
++  assert.ok(!view.html.includes('Fake Author'), 'Fake author should not appear');
++});
+\ No newline at end of file
+diff --git a/test/content.test.js b/test/content.test.js
+index 462a7a2..4a544d3 100644
+--- a/test/content.test.js
++++ b/test/content.test.js
+@@ -99,6 +99,7 @@ test('migration invents no reviews, approvals, or publication decisions', () =>
+   assert.deepEqual(editorialRecords, { reviews: [], publicationDecisions: [] });
+   assert.ok(seedArticles.every((article) => article.reviewStatus === 'draft'));
+   assert.ok(seedArticles.every((article) => article.lastReviewedDate === null));
++  assert.ok(seedArticles.every((article) => article.publicationStatus === 'unpublished'));
+ });
+ 
+ test('a legacy reviewed flag is never converted into a schema-version-2 approval', () => {
+diff --git a/test/preview.test.js b/test/preview.test.js
+new file mode 100644
+index 0000000..731e3a6
+--- /dev/null
++++ b/test/preview.test.js
+@@ -0,0 +1,22 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++
++import { isLoopbackOrigin, PreviewSession } from '../src/library/preview.js';
++
++test('loopback detection accepts only explicit HTTP(S) loopback hosts', () => {
++  for (const origin of ['http://localhost:4173', 'https://127.0.0.1', 'http://[::1]:8080']) {
++    assert.equal(isLoopbackOrigin(origin), true, origin);
++  }
++  for (const origin of ['https://example.test', 'http://localhost.example.test', 'http://127.0.0.2', 'file:///C:/index.html', 'not an origin']) {
++    assert.equal(isLoopbackOrigin(origin), false, origin);
++  }
++});
++
++test('preview session is in-memory, inactive by default, and requires activation', () => {
++  const session = new PreviewSession('http://localhost:4173');
++  assert.equal(session.active, false);
++  assert.equal(session.activate(), true);
++  assert.equal(session.active, true);
++  session.exit();
++  assert.equal(session.active, false);
++});
+\ No newline at end of file

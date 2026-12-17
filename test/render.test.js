@@ -156,3 +156,18 @@ test('renderCategoryList renders counts and empty state', () => {
   assert.ok(html.includes('Land &amp; Ecology'));
   assert.ok(html.includes('3 articles'));
 });
+
+test('renderArticleView never falls back to unapproved article.sources', () => {
+  const article = {
+    id: 'x', slug: 'x', title: 'T', summary: 'S', primaryCategory: 'C', topic: 'Topic',
+    experienceLevel: 'beginner', learningObjectives: ['obj'],
+    content: [{ type: 'paragraph', text: 'body' }],
+    sources: [{ title: 'LEGACY UNAPPROVED', author: 'Nobody', url: 'https://legacy.example', verification: 'verified' }],
+    contentVersion: 1, reviewStatus: 'draft', lastReviewedDate: null,
+  };
+  for (const html of [renderArticleView(article, []), renderArticleView(article, [], null)]) {
+    assert.ok(!html.includes('LEGACY UNAPPROVED'));
+    assert.ok(!html.includes('legacy.example'));
+    assert.ok(html.includes('No sources listed.'));
+  }
+});

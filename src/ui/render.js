@@ -93,7 +93,7 @@ export function renderSources(sources) {
  * @returns {string}
  */
 export function renderArticleCard(article) {
-  const slug = escapeHtml(article.slug);
+  const slug = encodeURIComponent(article.slug);
   return [
     `<article class="card">`,
     `<a class="card-link" href="#/article/${slug}" data-route>`,
@@ -122,9 +122,10 @@ export function renderArticleList(articles, emptyMessage) {
  * Render the full reading view for one article.
  * @param {object} article
  * @param {object[]} related resolved related articles
+ * @param {object[]} [sources] optional sources derived from authoritative registry
  * @returns {string}
  */
-export function renderArticleView(article, related = []) {
+export function renderArticleView(article, related = [], sources = null) {
   const objectives = (article.learningObjectives ?? [])
     .map((o) => `<li>${escapeHtml(o)}</li>`)
     .join('');
@@ -149,6 +150,10 @@ export function renderArticleView(article, related = []) {
       ? `Last reviewed ${escapeHtml(article.lastReviewedDate)}`
       : 'Not yet reviewed';
 
+  // Only registry-derived sources may be shown. article.sources is legacy compatibility
+  // metadata that the publication fingerprint does not cover, so it is never displayed.
+  const displaySources = Array.isArray(sources) ? sources : [];
+
   return [
     `<article class="article">`,
     `<header class="article-header">`,
@@ -163,7 +168,7 @@ export function renderArticleView(article, related = []) {
     section('Traditional / low-tech methods', article.traditionalMethods),
     section('Modern methods', article.modernMethods),
     section('Safety considerations', article.safetyConsiderations),
-    `<section class="article-section"><h2>Sources</h2>${renderSources(article.sources)}</section>`,
+    `<section class="article-section"><h2>Sources</h2>${renderSources(displaySources)}</section>`,
     relatedHtml,
     `</article>`,
   ].join('');

@@ -99,6 +99,7 @@ test('migration invents no reviews, approvals, or publication decisions', () => 
   assert.deepEqual(editorialRecords, { reviews: [], publicationDecisions: [] });
   assert.ok(seedArticles.every((article) => article.reviewStatus === 'draft'));
   assert.ok(seedArticles.every((article) => article.lastReviewedDate === null));
+  assert.ok(seedArticles.every((article) => article.publicationStatus === 'unpublished'));
 });
 
 test('a legacy reviewed flag is never converted into a schema-version-2 approval', () => {
