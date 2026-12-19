@@ -19,11 +19,17 @@ import { evidenceBundle } from './content/sources.js';
 import editorialRecords from './content/editorial-records.js';
 import { createReaderProjection } from './library/reader-projection.js';
 import { PreviewSession } from './library/preview.js';
+import { renderLanding } from './ui/planner-render.js';
+import { buildPlan } from './plan/schedule.js';
+import { SAMPLE_ANSWERS } from './plan/questions.js';
 
 /**
  * Parse a hash route string into a structured route.
  * Supported routes:
- *   #/                         -> home
+ *   #/                         -> home (land planner landing page)
+ *   #/start                    -> planner questionnaire
+ *   #/plan                     -> the person's saved plan
+ *   #/library                  -> Freedom Library home
  *   #/category/<name>          -> category listing
  *   #/topic/<name>             -> topic listing
  *   #/article/<slug>           -> article reading view
@@ -55,6 +61,9 @@ export function parseRoute(hash) {
       throw error;
     }
   }
+  if (['start', 'plan', 'library'].includes(segments[0]) && segments.length === 1) {
+    return { name: segments[0] };
+  }
   if (segments[0] === 'search') {
     const params = new URLSearchParams(queryPart);
     return { name: 'search', query: params.get('q') ?? '' };
@@ -67,10 +76,11 @@ export class App {
    * @param {object} projection
    * @param {PreviewSession} previewSession
    */
-  constructor(projection, previewSession) {
+  constructor(projection, previewSession, { now = () => new Date() } = {}) {
     this.projection = projection;
     this.previewSession = previewSession;
     this.catalog = projection.publicCatalog;
+    this.now = now;
   }
 
   get mode() {
@@ -114,19 +124,56 @@ export class App {
     };
   }
 
-  /** The home view: welcome + category grid. */
-  viewHome() {
+  /** Published categories, or the honest empty state. */
+  librarySection() {
     const categories = this.catalog.categories();
+    return categories.length > 0
+      ? `<section><h2>Categories</h2>${renderCategoryList(categories)}</section>`
+      : `<section class="empty-library"><h2>No published articles yet</h2><p>The library currently has no publication-authorized guidance. Drafts and unresolved-source material are not shown publicly.</p></section>`;
+  }
+
+  /**
+   * The landing page: hero, how it works, Sam's sample plan, trust, library.
+   * Lesson pills always use the PUBLIC catalog, even in editorial preview.
+   */
+  viewHome() {
+    const today = this.now();
+    const samplePlan = buildPlan({ ...SAMPLE_ANSWERS, startMonth: today.getMonth() }, { today });
+    const librarySection = [
+      `<p class="kicker mono">Freedom Library</p>`,
+      this.librarySection(),
+      `<p><a href="#/library" data-route>Open the library</a></p>`,
+    ].join('');
+    const html = renderLanding({
+      samplePlan,
+      publicCatalog: this.projection.publicCatalog,
+      librarySection,
+    });
+    return { title: 'FreedomOS \u2014 Plan your land', html };
+  }
+
+  /** The library home view: welcome + category grid. */
+  viewLibrary() {
     const html = [
       `<section class="hero">`,
       `<h1>Freedom Library</h1>`,
       `<p>Publication-authorized knowledge for self-reliant living. Browse a category or search to begin \u2014 no account needed.</p>`,
       `</section>`,
-      categories.length > 0
-        ? `<section><h2>Categories</h2>${renderCategoryList(categories)}</section>`
-        : `<section class="empty-library"><h2>No published articles yet</h2><p>The library currently has no publication-authorized guidance. Drafts and unresolved-source material are not shown publicly.</p></section>`,
+      this.librarySection(),
     ].join('');
     return { title: 'FreedomOS \u2014 Freedom Library', html };
+  }
+
+  /**
+   * Planner screens that depend on what is saved on this device. The app
+   * stays DOM-free, so it returns a placeholder that main.js fills in.
+   */
+  viewPlannerMount(which) {
+    const titles = { start: 'Start your plan', plan: 'Your plan' };
+    return {
+      title: `${titles[which]} \u2014 FreedomOS`,
+      html: `<div data-planner-mount="${which}"><p class="muted">Loading\u2026</p></div>`,
+    };
   }
 
   /** Category listing view. */
@@ -143,7 +190,7 @@ export class App {
             .join('')}</nav>`
         : '';
     const html = [
-      `<p class="breadcrumb"><a href="#/" data-route>Home</a> \u203a ${escapeHtml(name)}</p>`,
+      `<p class="breadcrumb"><a href="#/library" data-route>Library</a> \u203a ${escapeHtml(name)}</p>`,
       `<h1>${escapeHtml(name)}</h1>`,
       topicLinks,
       renderArticleList(articles, `No articles in ${name} yet.`),
@@ -155,7 +202,7 @@ export class App {
   viewTopic(topic) {
     const articles = this.catalog.articlesByTopic(topic);
     const html = [
-      `<p class="breadcrumb"><a href="#/" data-route>Home</a> \u203a ${escapeHtml(topic)}</p>`,
+      `<p class="breadcrumb"><a href="#/library" data-route>Library</a> \u203a ${escapeHtml(topic)}</p>`,
       `<h1>${escapeHtml(topic)}</h1>`,
       renderArticleList(articles, `No articles for the topic "${topic}" yet.`),
     ].join('');
@@ -170,13 +217,13 @@ export class App {
       if (this.mode === 'public' && availability?.status === 'withdrawn') {
         return {
           title: 'Withdrawn article \u2014 Freedom Library',
-          html: `<div class="withdrawal-state" role="status"><h1>Article withdrawn</h1><p>This exact article revision has been withdrawn and is no longer available as public guidance.</p><p><a href="#/" data-route>Return to the library</a></p></div>`,
+          html: `<div class="withdrawal-state" role="status"><h1>Article withdrawn</h1><p>This exact article revision has been withdrawn and is no longer available as public guidance.</p><p><a href="#/library" data-route>Return to the library</a></p></div>`,
         };
       }
       if (this.mode === 'public' && availability) {
         return {
           title: 'Unavailable \u2014 Freedom Library',
-          html: `<div class="error-state"><h1>Article unavailable</h1><p>This article is not available in the public library.</p><p><a href="#/" data-route>Return to the library</a></p></div>`,
+          html: `<div class="error-state"><h1>Article unavailable</h1><p>This article is not available in the public library.</p><p><a href="#/library" data-route>Return to the library</a></p></div>`,
         };
       }
       return {
@@ -215,7 +262,7 @@ export class App {
         `<div class="error-state">`,
         `<h1>Invalid library address</h1>`,
         `<p>${escapeHtml(message ?? 'This library address could not be read.')}</p>`,
-        `<p><a href="#/" data-route>Return to the library</a></p>`,
+        `<p><a href="#/library" data-route>Return to the library</a></p>`,
         `</div>`,
       ].join(''),
     };
@@ -241,6 +288,13 @@ export class App {
         break;
       case 'search':
         view = this.viewSearch(r.query);
+        break;
+      case 'library':
+        view = this.viewLibrary();
+        break;
+      case 'start':
+      case 'plan':
+        view = this.viewPlannerMount(r.name);
         break;
       case 'invalid-route':
         view = this.viewInvalidRoute(r.message);
@@ -268,5 +322,5 @@ export async function createApp(input = {}) {
     evidenceBundle: evidence,
     editorialRecords: records,
   });
-  return new App(projection, new PreviewSession(options.origin));
+  return new App(projection, new PreviewSession(options.origin), { now: options.now });
 }

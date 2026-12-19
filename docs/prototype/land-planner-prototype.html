@@ -1,0 +1,703 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light}body{margin:0}[hidden]{display:none!important}</style></head><body>
+<title>FreedomOS Land Planner</title>
+<meta name="claude:search" content="A land planner prototype for people starting a self-sufficient or permaculture homestead. Answer a short questionnaire about your land, goals and time, then get a month-by-month first-year plan with a frost calendar, seasonal tasks, check-offs and notes. Bold field-guide look with animated topographic contour lines. Also known as a homestead planner or garden planner.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=DM+Mono:wght@400;500&family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+/* Layout concept: a field guide in motion. Dark topographic hero, then bright season-coded planning pages. */
+:root{
+  --font-display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;
+  --font-body:"Figtree","Segoe UI",system-ui,sans-serif;
+  --font-mono:"DM Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --bg:#EEF3E4; --surface:#FFFFFF; --surface-2:#E1EAD2; --fg:#13241A; --fg-2:#435949; --line:#C5D3B6;
+  --link:#1B6A3E; --leaf:#2A7A4B; --leaf-fg:#FFFFFF; --focus:#0B57D0;
+  --hero:#0F2A1B; --hero-fg:#EAF3DD; --hero-dim:#A5BFAA; --lime:#C6EA6B; --sun:#FFB22E; --sun-fg:#1A1608;
+  --spring:#9ED36A; --summer:#FFC53D; --fall:#EC7A42; --winter:#86B0D6; --season-fg:#13241A;
+  --st-frozen:#86B0D6; --st-risk:#F2CE63; --st-free:#79C27E;
+  --warn-bg:#FFF1CF; --warn-fg:#4A3200; --warn-line:#E8B84A; --danger:#B3331F;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0B1510; --surface:#132119; --surface-2:#1A2E22; --fg:#E7F0DD; --fg-2:#A5BAA9; --line:#274030;
+  --link:#86D8A5; --leaf:#4FB67A; --leaf-fg:#08150D; --focus:#FFB22E;
+  --warn-bg:#3A2D0E; --warn-fg:#FFE6A8; --warn-line:#7A5A12; --danger:#FF8A75; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0B1510; --surface:#132119; --surface-2:#1A2E22; --fg:#E7F0DD; --fg-2:#A5BAA9; --line:#274030;
+  --link:#86D8A5; --leaf:#4FB67A; --leaf-fg:#08150D; --focus:#FFB22E;
+  --warn-bg:#3A2D0E; --warn-fg:#FFE6A8; --warn-line:#7A5A12; --danger:#FF8A75; color-scheme:dark}
+
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:16px;line-height:1.55}
+h1,h2,h3{font-family:var(--font-display);margin:0;line-height:1.05;text-wrap:balance;letter-spacing:-.015em}
+p{margin:0}
+a{color:var(--link)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.wrap{max-width:1120px;margin-inline:auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.mono{font:500 .72rem var(--font-mono);letter-spacing:.09em;text-transform:uppercase}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+.btn{font:600 1rem var(--font-body);display:inline-flex;align-items:center;justify-content:center;gap:.5rem;min-height:48px;padding:.8rem 1.4rem;border-radius:999px;border:2px solid transparent;cursor:pointer;text-decoration:none;transition:transform .15s}
+.btn:hover{transform:translateY(-2px)}
+.btn-sun{background:var(--sun);color:var(--sun-fg)}
+.btn-ghost{background:transparent;color:inherit;border-color:currentColor}
+.btn-solid{background:var(--leaf);color:var(--leaf-fg)}
+.btn-line{background:transparent;color:var(--fg);border-color:var(--line)}
+.btn[disabled]{opacity:.45;cursor:not-allowed;transform:none}
+
+/* hero */
+.hero{position:relative;overflow:hidden;background:var(--hero);color:var(--hero-fg)}
+#topo{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hero::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,rgba(15,42,27,.92) 0%,rgba(15,42,27,.6) 48%,rgba(15,42,27,0) 80%)}
+.hero-inner{position:relative;z-index:1;padding-block:1.25rem 4.5rem}
+.brandbar{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:clamp(2.5rem,9vw,6rem)}
+.brand{display:inline-flex;align-items:center;gap:.6rem;font:800 1.25rem var(--font-display);color:var(--hero-fg);text-decoration:none}
+.brandbar nav{display:flex;gap:1.25rem}
+.brandbar nav a{color:var(--hero-dim);text-decoration:none;font-weight:600}
+.brandbar nav a:hover{color:var(--hero-fg)}
+.eyebrow{color:var(--lime);margin-bottom:1rem}
+.hero h1{font-size:clamp(2.8rem,9.5vw,6.2rem);font-weight:800;max-width:13ch}
+.hero h1 em{font-style:normal;color:var(--lime)}
+.lede{font-size:clamp(1.05rem,2.4vw,1.3rem);max-width:34rem;margin-top:1.4rem;color:var(--hero-fg)}
+.cta-row{display:flex;gap:.8rem;flex-wrap:wrap;margin-top:2rem}
+.proof{list-style:none;margin:2.5rem 0 0;padding:0;display:flex;gap:.6rem 1.8rem;flex-wrap:wrap;color:var(--hero-dim)}
+.proof li{display:flex;align-items:center;gap:.5rem}
+.proof li::before{content:"";width:.5rem;height:.5rem;border-radius:50%;background:var(--sun)}
+
+/* sections */
+.section{padding-block:clamp(3rem,7vw,5.5rem)}
+.section h2{font-size:clamp(2rem,5vw,3.2rem);font-weight:800}
+.kicker{color:var(--fg-2);margin-bottom:.8rem}
+.steps3{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:2rem;margin-top:2.2rem}
+.steps3 > div{border-top:3px solid var(--fg);padding-top:1rem}
+.steps3 h3{font-size:1.5rem;font-weight:700;margin:.5rem 0}
+.steps3 p{color:var(--fg-2)}
+.trust{background:var(--hero);color:var(--hero-fg)}
+.trust .kicker{color:var(--lime)}
+.trust-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:2rem;margin-top:2.2rem}
+.trust-grid h3{font-size:1.3rem;font-weight:700;margin-bottom:.4rem;color:var(--lime)}
+.trust-grid p{color:var(--hero-dim)}
+.foot{padding-block:2rem 3rem;color:var(--fg-2);font-size:.9rem;display:grid;gap:.6rem}
+
+/* sub-views */
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding-block:1rem;flex-wrap:wrap}
+.topbar .brand{color:var(--fg)}
+.page{padding-block:1rem 4rem}
+.page h1{font-size:clamp(2rem,6vw,3.4rem);font-weight:800}
+.page .sub{color:var(--fg-2);margin-top:.6rem;max-width:40rem}
+.seg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:1.6rem 0 .5rem}
+.seg span{height:8px;border-radius:99px;background:var(--line)}
+.seg span.on{background:var(--leaf)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:clamp(1rem,3vw,2rem);margin-top:1rem}
+.q{border:0;padding:0;margin:0 0 1.8rem;min-width:0}
+.q legend{font:700 1.1rem var(--font-display);padding:0;margin-bottom:.3rem}
+.hint{color:var(--fg-2);font-size:.92rem;margin-bottom:.7rem}
+.chips{display:flex;flex-wrap:wrap;gap:.5rem}
+.chip{position:relative}
+.chip input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.chip span{display:inline-block;padding:.6rem 1rem;border:2px solid var(--line);border-radius:999px;background:var(--bg);font-weight:600;min-height:44px;line-height:1.7}
+.chip input:checked + span{background:var(--leaf);border-color:var(--leaf);color:var(--leaf-fg)}
+.chip input:focus-visible + span{outline:3px solid var(--focus);outline-offset:2px}
+.chip input:disabled + span{opacity:.4}
+select,textarea,input[type=text]{font:inherit;color:var(--fg);background:var(--bg);border:2px solid var(--line);border-radius:8px;padding:.65rem .8rem;width:100%;max-width:30rem}
+textarea{max-width:none;resize:vertical}
+.nav-row{display:flex;justify-content:space-between;gap:1rem;margin-top:1rem;flex-wrap:wrap}
+.err{color:var(--danger);font-weight:600;margin-bottom:1rem}
+
+/* plan */
+.recap{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:1.2rem}
+.recap span{background:var(--surface-2);border-radius:999px;padding:.3rem .8rem;font-size:.9rem;font-weight:600}
+.banner{background:var(--warn-bg);color:var(--warn-fg);border:2px solid var(--warn-line);border-radius:10px;padding:.9rem 1.1rem;margin-top:1rem}
+.banner b{font-family:var(--font-display)}
+.progress{height:10px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:.5rem}
+.progress span{display:block;height:100%;background:var(--leaf);transition:width .3s}
+.stripbox{margin-top:1.8rem}
+.strip{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:3px;margin-top:.5rem}
+.cell{border-radius:5px;padding:.45rem 0;text-align:center;background:var(--c);color:#13241A;font:500 .72rem var(--font-mono)}
+.cell small{display:block;font-size:.62rem;opacity:.75}
+.legend{display:flex;gap:1rem;flex-wrap:wrap;margin-top:.6rem;color:var(--fg-2);font-size:.85rem}
+.legend i{display:inline-block;width:.8rem;height:.8rem;border-radius:3px;margin-right:.35rem;vertical-align:-1px}
+.months{margin-top:2rem}
+.month{display:grid;grid-template-columns:84px minmax(0,1fr);gap:1rem 1.25rem;padding-block:1.2rem;border-top:1px solid var(--line)}
+.tab{align-self:start;border-radius:8px;padding:.6rem .4rem;text-align:center;background:var(--tc);color:var(--season-fg);font-family:var(--font-display)}
+.tab b{display:block;font-size:1.7rem;font-weight:800;line-height:1}
+.tab small{font:500 .64rem var(--font-mono);letter-spacing:.08em;text-transform:uppercase}
+.tab.spring{--tc:var(--spring)}.tab.summer{--tc:var(--summer)}.tab.fall{--tc:var(--fall)}.tab.winter{--tc:var(--winter)}
+.badges{display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.3rem}
+.badge{background:var(--surface-2);border-radius:4px;padding:.15rem .5rem;color:var(--fg-2)}
+.rest{color:var(--fg-2);font-style:italic}
+.task{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.9rem;padding:.85rem 0;border-bottom:1px dashed var(--line)}
+.task:last-child{border-bottom:0}
+.task input[type=checkbox]{appearance:none;-webkit-appearance:none;width:24px;height:24px;margin:2px 0 0;border:2px solid var(--fg-2);border-radius:6px;background:var(--surface);cursor:pointer;display:grid;place-content:center}
+.task input[type=checkbox]:checked{background:var(--leaf);border-color:var(--leaf)}
+.task input[type=checkbox]:checked::after{content:"";width:6px;height:11px;border:solid var(--leaf-fg);border-width:0 3px 3px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.ttitle{font:700 1.08rem var(--font-display);cursor:pointer;display:block}
+.is-done .ttitle{text-decoration:line-through;opacity:.55}
+.twhy{color:var(--fg-2);margin-top:.15rem}
+.tnote{margin-top:.4rem;font-size:.92rem;border-left:3px solid var(--warn-line);padding-left:.6rem}
+.tmeta{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .9rem;margin-top:.55rem}
+.pill{font-size:.8rem;font-weight:600;border-radius:99px;padding:.15rem .6rem;background:var(--surface-2)}
+.pill.review{background:var(--warn-bg);color:var(--warn-fg)}
+.dots{display:inline-flex;gap:3px}.dots i{width:.55rem;height:.55rem;border-radius:50%;border:1.5px solid var(--fg-2)}.dots i.on{background:var(--fg-2)}
+.linkbtn{background:none;border:0;color:var(--link);font:600 .88rem var(--font-body);cursor:pointer;padding:.2rem 0;text-decoration:underline}
+.notebox{margin-top:.6rem}
+.tag-safe{background:var(--danger);color:#fff;border-radius:4px;padding:.1rem .45rem}
+.later{margin-top:2rem;padding:1.2rem;background:var(--surface-2);border-radius:12px}
+.later li{margin:.4rem 0}
+.copyout{margin-top:1rem;min-height:9rem;font:.85rem var(--font-mono)}
+@media (max-width:560px){.month{grid-template-columns:62px minmax(0,1fr);gap:.8rem}.tab b{font-size:1.3rem}.cell small{display:none}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn,.progress span{transition:none}}
+</style>
+<main id="v-home">
+  <header class="hero">
+    <canvas id="topo" aria-hidden="true"></canvas>
+    <div class="wrap hero-inner">
+      <div class="brandbar">
+        <a class="brand" href="#">
+          <svg width="30" height="30" viewBox="0 0 30 30" fill="none" aria-hidden="true"><circle cx="15" cy="15" r="13" stroke="#C6EA6B" stroke-width="2"/><circle cx="15" cy="15" r="8.5" stroke="#C6EA6B" stroke-width="2"/><circle cx="15" cy="15" r="4" fill="#FFB22E"/></svg>
+          FreedomOS
+        </a>
+        <nav aria-label="Page sections"><a href="#how">How it works</a><a href="#sample">Sample plan</a></nav>
+      </div>
+      <p class="eyebrow mono">Land planner &middot; prototype</p>
+      <h1>Your land has a plan <em>in it.</em></h1>
+      <p class="lede">Tell us about your property, your goals and how much time you have. Get a first-year plan, month by month, with lessons you can trust.</p>
+      <div class="cta-row">
+        <a class="btn btn-sun" href="#land">Map my first year</a>
+        <a class="btn btn-ghost" href="#sample">See a sample plan</a>
+        <a id="resume" class="btn btn-ghost" href="#plan" hidden>Continue my plan</a>
+      </div>
+      <ul class="proof mono">
+        <li>5-minute questionnaire</li><li>A task list for every month</li><li>Frost dates built in</li>
+      </ul>
+    </div>
+  </header>
+
+  <section id="how" class="section">
+    <div class="wrap">
+      <p class="kicker mono">How it works</p>
+      <h2>From bare ground to a working year.</h2>
+      <div class="steps3">
+        <div><p class="mono">Describe</p><h3>Your land and your life</h3><p>Zone, acreage, water, problems you already know about, your goals, and the hours you really have each week.</p></div>
+        <div><p class="mono">Plan</p><h3>A year laid out by season</h3><p>Observation first, then soil, then beds. Digging safety and testing come before the fun parts, in the right month for your zone.</p></div>
+        <div><p class="mono">Work</p><h3>Check it off, keep notes</h3><p>Tick tasks as you finish them and jot what you learned. Your plan stays on this device.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="sample" class="section" style="background:var(--surface)">
+    <div class="wrap">
+      <p class="kicker mono">Sample plan</p>
+      <h2>Meet Sam.</h2>
+      <p class="sub" style="color:var(--fg-2);margin-top:.7rem;max-width:40rem">Sam has a flat acre and a half with well water, has never gardened, and wants vegetables and a few chickens. Here is the plan the rules built. Tick things off to try it.</p>
+      <div id="sample-plan"></div>
+    </div>
+  </section>
+
+  <section class="section trust">
+    <div class="wrap">
+      <p class="kicker mono">Why you can lean on it</p>
+      <h2>Advice you can trace.</h2>
+      <div class="trust-grid">
+        <div><h3>Checked against real sources</h3><p>University extension offices and government agencies, read by a person, not whatever a chatbot made up.</p></div>
+        <div><h3>Unchecked stays labeled</h3><p>A lesson shows as &ldquo;in review&rdquo; until every claim in it has a verified source. Nothing pretends to be finished.</p></div>
+        <div><h3>Safety goes first</h3><p>Utility lines, soil contamination, water and animals get their own steps before the planting does.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="wrap foot">
+    <p>Prototype. Plans come from simple rules and are a starting point, not professional advice. Frost months are typical for each zone; your local extension office knows your real dates.</p>
+    <p><a href="#feedback">Tell us what you think (1 minute)</a></p>
+  </footer>
+</main>
+
+<main id="v-land" hidden>
+  <div class="wrap">
+    <div class="topbar"><a class="brand" href="#">FreedomOS</a><a class="btn btn-line" href="#">Back home</a></div>
+    <div class="page">
+      <p class="kicker mono" id="land-step-label">Step 1 of 4</p>
+      <h1 id="land-title">Your land</h1>
+      <p class="sub" id="land-blurb"></p>
+      <div class="seg" id="land-seg" aria-hidden="true"></div>
+      <form id="land-form" class="panel" novalidate></form>
+    </div>
+  </div>
+</main>
+
+<main id="v-plan" hidden>
+  <div class="wrap">
+    <div class="topbar"><a class="brand" href="#">FreedomOS</a>
+      <span style="display:flex;gap:.6rem;flex-wrap:wrap"><a class="btn btn-line" href="#land">Edit my answers</a><a class="btn btn-solid" href="#feedback">Give feedback</a></span></div>
+    <div class="page"><div id="my-plan"></div></div>
+  </div>
+</main>
+
+<main id="v-feedback" hidden>
+  <div class="wrap">
+    <div class="topbar"><a class="brand" href="#">FreedomOS</a><a class="btn btn-line" href="#">Back home</a></div>
+    <div class="page">
+      <p class="kicker mono">One minute</p>
+      <h1>Would you really use this?</h1>
+      <p class="sub">Honest answers help most. When you finish, copy your answers and send them to whoever shared this page with you.</p>
+      <form id="fb-form" class="panel" novalidate>
+        <fieldset class="q"><legend>Would you use a planner like this?</legend><div class="chips" id="fb-use"></div></fieldset>
+        <fieldset class="q"><legend>Would you pay for it?</legend><div class="chips" id="fb-pay"></div></fieldset>
+        <div class="q"><label for="fb-price"><b>What would feel fair?</b> (a number is fine)</label><input type="text" id="fb-price" placeholder="For example: $8 a month, or $60 once"></div>
+        <div class="q"><label for="fb-missing"><b>What is missing or wrong?</b></label><textarea id="fb-missing" rows="4"></textarea></div>
+        <div class="q"><label for="fb-name"><b>Your first name</b> (optional)</label><input type="text" id="fb-name"></div>
+        <button type="button" class="btn btn-solid" id="fb-copy">Copy my answers</button>
+        <p id="fb-status" class="hint" role="status" style="margin-top:.8rem"></p>
+        <label class="sr" for="fb-out">Your answers, ready to copy</label>
+        <textarea id="fb-out" class="copyout" readonly hidden></textarea>
+      </form>
+    </div>
+  </div>
+</main>
+<script>
+// ENGINE START
+const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const MONTHS_LONG=['January','February','March','April','May','June','July','August','September','October','November','December'];
+// [typical month of last spring frost, typical month of first fall frost] by USDA zone (0 = January)
+const FROST={3:[4,8],4:[4,8],5:[4,9],6:[3,9],7:[3,10],8:[2,10],9:[1,11],10:[0,11]};
+const CAP={'1-2':2,'3-6':4,'7+':6};
+const GAP={contam:1};
+const LESSONS={
+  reading:{t:'Reading Your Land',s:'review'},
+  permaculture:{t:'Introduction to Permaculture',s:'review'},
+  soil:{t:'Understanding Soil',s:'review'},
+  contam:{t:'Testing soil for lead and other contaminants',s:'planned'},
+  beds:{t:'Building your first bed',s:'planned'},
+  compost:{t:'Compost basics',s:'planned'},
+  planting:{t:'Cool- and warm-season crops',s:'planned'},
+  trees:{t:'Choosing and planting fruit trees',s:'planned'},
+  chickens:{t:'Keeping chickens: rules, coop and care',s:'planned'},
+  water:{t:'Rainwater and well water',s:'planned'},
+  emergency:{t:'Emergency basics: water and shutoffs',s:'planned'},
+  selling:{t:'Selling what you grow: local rules',s:'planned'},
+  land:{t:'Evaluating land before you buy',s:'planned'}
+};
+const mod=n=>((n%12)+12)%12;
+const inWin=(m,from,to)=>from<=to?(m>=from&&m<=to):(m>=from||m<=to);
+const seasonOf=m=>m>=2&&m<=4?'spring':m>=5&&m<=7?'summer':m>=8&&m<=10?'fall':'winter';
+function frozen(z,m){if(z<=5)return m===11||m<=2;if(z<=7)return m===11||m<=1;return false}
+
+function norm(raw){
+  const z=Number(raw.zone);
+  return {...raw,
+    zone:FROST[z]?z:6, assumedZone:!FROST[z],
+    goals:raw.goals||[],flags:raw.flags||[],water:raw.water||[],have:raw.have||[],cover:raw.cover||[],
+    hours:CAP[raw.hours]?raw.hours:'3-6',
+    startMonth:Number.isInteger(raw.startMonth)?mod(raw.startMonth):new Date().getMonth(),
+    experience:raw.experience||'none',budget:raw.budget||'modest',tenure:raw.tenure||'own',
+    terrain:raw.terrain||'flat',acres:raw.acres||'1-3'};
+}
+
+function buildTasks(a){
+  const [last,first]=FROST[a.zone];
+  const has=(arr,v)=>arr.includes(v);
+  const goal=g=>has(a.goals,g),flag=f=>has(a.flags,f),have=h=>has(a.have,h);
+  const shopping=a.tenure==='shopping',rent=a.tenure==='rent';
+  const food=goal('veg')||goal('grocery')||goal('income');
+  const contam=shopping||flag('industrial')||flag('oldpaint')||flag('unknown');
+  const rainOnly=has(a.water,'rain')&&a.water.length===1;
+  const beginner=a.experience==='none';
+  const T=[],later=[],banners=[];
+  const add=t=>T.push({load:1,phase:1,kind:'plan',after:[],notes:[],lesson:null,...t,order:T.length});
+
+  if(shopping){
+    banners.push({h:'You are still shopping.',p:'This plan helps you choose well and practice now. Building tasks wait until you have land.'});
+    add({id:'buying',title:'Before you buy: check water, zoning, flood zone and past land use',why:'These four decide what the land can do for you. Ask for the land\'s history in writing.',lesson:'land',kind:'safety'});
+  }
+  if(rent)add({id:'landlord',title:'Get written permission from your landlord or community',why:'Beds, trees and coops can break a lease or park rules. Ask before you build.',kind:'safety'});
+  add({id:'permaculture',title:'Read the permaculture basics',why:'The big idea for year one: watch the land for a full season before you change much.',lesson:'permaculture',kind:'learn'});
+  if(goal('grocery'))add({id:'baseline',title:'Track your grocery spending for one month',why:'A baseline shows what your garden saves you later.'});
+
+  const sunNotes=flag('shade')?['You said it is mostly shady. Hunt for the sunniest corner, or plan shade-tolerant crops.']:[];
+  add({id:'observe-sun',title:shopping?'Visit at morning, noon and evening and note where the sun falls':'Map the sun: note sunny and shady spots morning, noon and evening',
+    why:'Most vegetables want about 6 or more hours of direct sun, so this decides where beds go.',lesson:'reading',kind:'observe',notes:sunNotes});
+  const wNotes=[];
+  if(flag('wet'))wNotes.push('Mark your wet spots now. Keep beds, coops and trees out of them.');
+  if(a.terrain!=='flat')wNotes.push('On a slope, run beds across the hill, not up and down, to slow runoff.');
+  add({id:'observe-water',title:shopping?'Visit after a heavy rain and see where water runs':'Watch where water runs after a heavy rain',
+    why:'Water shows you the slopes, wet spots and low spots that a map will not.',lesson:'reading',kind:'observe',notes:wNotes});
+  const mNotes=[];
+  if(a.acres==='lt1')mNotes.push('On a small lot every square foot counts. Beds, containers and one tree go a long way.');
+  if(a.acres==='10+')mNotes.push('Keep year one to one small area near the house. Ten acres is too much to care for at once.');
+  if(!shopping)add({id:'base-map',title:'Sketch a base map: house, trees, slope, water and sun',why:'One page you can add to all year. Every later choice starts here.',lesson:'reading',kind:'observe',after:['observe-sun','observe-water'],notes:mNotes});
+
+  if(!shopping&&rainOnly)add({id:'catchment',title:'Set up rainwater catchment before anything else',why:'With rain as your only water, garden size depends on what you can store. Start small.',lesson:'water',load:3,kind:'build',after:['base-map'],notes:['Check local rules on collecting rainwater first.']});
+  if(!shopping&&has(a.water,'well')&&food)add({id:'well',title:'Have your well water tested',why:'Do this before you rely on the well for food crops. Your county health office or extension office can point you to a lab.',lesson:'water',kind:'safety'});
+
+  const sNotes=[];
+  if(flag('clay'))sNotes.push('Heavy clay: never work it wet, and plan to add compost.');
+  if(flag('sandy'))sNotes.push('Sandy soil drains fast. Compost and mulch help it hold water.');
+  add({id:'soil-feel',title:shopping?'On each visit, feel-test the soil in three spots':'Feel-test your soil in three spots',
+    why:'Sand feels gritty, silt smooth, clay sticky. It takes ten minutes and tells you how your ground drains.',lesson:'soil',kind:'ground',thawed:true,notes:sNotes});
+  if(!shopping)add({id:'soil-lab',title:'Send a soil sample to a lab',why:'A lab reports nutrients, pH and organic matter. Your state extension office usually offers low-cost tests.',lesson:'soil',kind:'ground',thawed:true,after:['soil-feel']});
+  if(contam)add({id:'contam',title:shopping?'Ask for past land use and test the soil for contaminants before closing':'Test for lead and other contaminants before growing food',
+    why:'Your answers point to a possible history of lead or other contaminants. Test first, and keep kids off bare soil until you know.',lesson:'contam',kind:'safety',thawed:true,after:['soil-feel']});
+  if(contam&&!shopping)banners.push({h:'Test before you grow.',p:'Until a lab says the soil is fine, grow in raised beds with purchased soil and keep children away from bare soil.'});
+  if(rainOnly&&!shopping)banners.push({h:'Rain is your only water.',p:'The size of your garden depends on how much you can store. Start with one bed.'});
+  if(a.assumedZone)banners.push({h:'Zone assumed.',p:'You did not pick a hardiness zone, so this plan uses zone 6. Look yours up by ZIP and update your answers.',zone:true});
+
+  if(food&&!shopping){
+    const bedAfter=have('bed')&&contam?['contam']:[];
+    const bedWin=[mod(last-2),first];
+    if(have('bed'))add({id:'bed',title:'Test and improve your existing bed',why:'Start where ground is already ready. Feel-test it, add compost and cover it with mulch.',lesson:'soil',kind:'build',thawed:true,after:['soil-feel',...bedAfter]});
+    else if(contam)add({id:'bed',title:'Build a raised bed with purchased soil',why:'Until your test comes back, grow in a raised bed filled with clean, bought soil, not in the ground.',lesson:'beds',load:3,kind:'build',thawed:true,win:bedWin,after:['base-map']});
+    else if(a.budget==='tiny')add({id:'bed',title:'Build a no-dig bed: cardboard, compost, mulch',why:'Costs little and skips the heavy digging. Lay cardboard over grass, pile on compost, top with mulch.',lesson:'beds',load:2,kind:'build',thawed:true,win:bedWin,after:['soil-feel','base-map']});
+    else add({id:'bed',title:'Build one raised bed, about 4 by 8 feet',why:'One bed you can reach across is easier to keep up than a big garden.',lesson:'beds',load:3,kind:'build',thawed:true,win:bedWin,after:['soil-feel','base-map'],notes:beginner?['Start with one bed. Add more next year.']:[]});
+    add({id:'plant-cool',title:'Plant cool-season crops: lettuce, peas, radishes',why:'These like cool soil and can go in before the last frost.',lesson:'planting',load:2,kind:'plant',thawed:true,win:[mod(last-1),mod(last+1)],after:['bed']});
+    add({id:'plant-warm',title:'Plant warm-season crops: tomatoes, peppers, beans',why:'Wait until after your last frost date.',lesson:'planting',load:2,kind:'plant',thawed:true,win:[mod(last+1),mod(first-3)],after:['bed']});
+    add({id:'plant-fall',title:'Plant fall crops: spinach, kale, garlic',why:'A second round while the soil is still warm.',lesson:'planting',kind:'plant',thawed:true,win:[mod(first-2),first],after:['bed']});
+    add({id:'rest-bed',title:'Mulch and cover your bed for winter',why:'Bare soil erodes and dries out. A mulch blanket protects it until spring.',lesson:'soil',kind:'ground',win:[first,mod(first+1)],after:['bed']});
+  }
+  if(shopping&&food)add({id:'practice',title:'Practice now: grow a few crops in containers where you live',why:'Learn the seasons on a small scale while you look for land.',lesson:'planting',load:2,kind:'plant',win:[mod(last+1),mod(first-3)]});
+
+  if(goal('trees')&&!shopping){
+    add({id:'trees-choose',title:'Choose 2 or 3 fruit or nut trees that suit your zone',why:'Pick varieties rated for your zone and for your sun. Your extension office has local lists.',lesson:'trees',after:['observe-sun'],phase:2});
+    add({id:'trees-plant',title:'Plant your first trees while they are dormant',why:'Bare-root trees go in as soon as the soil can be worked.',lesson:'trees',load:3,kind:'build',digs:true,thawed:true,win:[mod(last-3),last],after:['trees-choose','base-map'],phase:2,notes:['Keep trees out of wet spots. Water them deeply through the first summer.']});
+  }
+  if(goal('chickens')&&!shopping){
+    add({id:'chicken-rules',title:'Check local rules for chickens',why:'Zoning, HOA and community rules often limit or ban birds. Check before you buy anything.',lesson:'chickens',kind:'safety',phase:1});
+    if(beginner){
+      add({id:'chicken-learn',title:'Learn chicken basics: housing, feed, predators, winter care',why:'Know what a flock needs before you build for one.',lesson:'chickens',after:['chicken-rules'],phase:2});
+      add({id:'coop',title:'Build the coop and run',why:'Predator-proof first. Everything else is easier after that.',lesson:'chickens',load:3,kind:'build',digs:true,thawed:true,win:[mod(last-1),mod(first-2)],after:['chicken-learn'],phase:2});
+      later.push({title:'Bring home your first chicks next spring',why:'Beginners do best finishing the coop and learning the basics first.'});
+    }else{
+      add({id:'coop',title:'Build the coop and run',why:'Predator-proof first. Everything else is easier after that.',lesson:'chickens',load:3,kind:'build',digs:true,thawed:true,win:[mod(last-1),mod(first-2)],after:['chicken-rules'],phase:2});
+      add({id:'chicks',title:'Bring home your first chicks',why:'Have the coop ready before they arrive.',lesson:'chickens',load:2,kind:'plan',win:[last,mod(last+2)],after:['coop'],phase:2});
+    }
+  }
+  if(food&&!shopping&&!have('compost'))add({id:'compost',title:'Start a compost pile',why:'Compost feeds your beds for free and turns kitchen and yard waste into soil.',lesson:'compost',kind:'ground',thawed:true,after:['soil-feel'],phase:2});
+  if(goal('emergency'))add({id:'emergency',title:'Map your water, gas and power shutoffs and set up water storage',why:'Know where to shut things off and have water set aside before you need it.',lesson:'emergency',load:2,kind:'safety',phase:2});
+  if(goal('income')){
+    add({id:'selling',title:'Check local rules for selling food',why:'Cottage food laws and market permits differ by state and county.',lesson:'selling',phase:2});
+    later.push({title:'Test one product at a market stall',why:'Sell one thing small before you plan around it.'});
+  }
+  if(goal('skills'))add({id:'skill',title:'Pick one hands-on skill to practice this season',why:'Choose something you can finish, like seed starting, pruning or building a compost bin.',phase:2});
+  if((goal('grocery')||goal('income')||goal('skills'))&&food&&!shopping)add({id:'log',title:'Keep a harvest log: what, how much, when',why:'Notes on yields and costs show what is worth growing and what a surplus is worth.',win:[mod(last+3),first],after:['plant-warm'],phase:2});
+  add({id:'review',title:'Review the year: what worked and what to change',why:'Write it down while it is fresh. Year two starts from these notes.',fixedRel:11,phase:2});
+  return {tasks:T,later,banners,food,shopping};
+}
+
+function schedule(raw){
+  const a=norm(raw),s=a.startMonth,cap=CAP[a.hours],[,first]=FROST[a.zone];
+  const {tasks,later,banners,food,shopping}=buildTasks(a);
+  const ids=new Set(tasks.map(t=>t.id));
+  const slots=Array.from({length:12},(_,rel)=>({rel,cm:mod(s+rel),used:0,tasks:[]}));
+  const placed=new Map(),deferred=[...later];
+  const tryPlace=t=>{
+    const eff=Math.min(t.load,cap);
+    for(let rel=0;rel<12;rel++){
+      const sl=slots[rel];
+      if(t.fixedRel!=null){if(rel!==t.fixedRel)continue}
+      else{
+        if(t.win&&!inWin(sl.cm,t.win[0],t.win[1]))continue;
+        if(t.thawed&&frozen(a.zone,sl.cm))continue;
+        if(sl.used+eff>cap)continue;
+      }
+      let ok=true;
+      for(const d of t.after){if(!ids.has(d))continue;const pr=placed.get(d);if(pr==null||rel<pr+(GAP[d]||0)){ok=false;break}}
+      if(!ok)continue;
+      sl.tasks.push(t);sl.used+=t.fixedRel!=null?0:eff;placed.set(t.id,rel);return true;
+    }
+    return false;
+  };
+  const run=ph=>tasks.filter(t=>t.phase===ph).forEach(t=>{
+    if(!tryPlace(t))deferred.push({title:t.title,why:'It did not fit in year one with your time or season, so it moves to year two.'});
+  });
+  run(1);
+  if(food&&!shopping){
+    const fp=Math.min(...['plant-cool','plant-warm'].map(i=>placed.has(i)?placed.get(i):99));
+    if(fp<99)for(let rel=fp+1;rel<12;rel++){
+      const sl=slots[rel];
+      sl.tasks.push({id:'care-'+rel,title:'Weekly check: water, weed, mulch',why:'Small, regular visits beat big weekend rescues.',load:1,kind:'care',order:1000,notes:[],lesson:null});
+      sl.used+=1;
+      if(sl.cm===first)break;
+    }
+  }
+  run(2);
+  const digRel=Math.min(...tasks.filter(t=>t.digs&&placed.has(t.id)).map(t=>placed.get(t.id)),99);
+  if(digRel<99)slots[digRel].tasks.push({id:'811',title:'Call 811 and wait for utilities to mark their lines',why:'Call a few business days before you dig, even for a small hole. It is free, and a hit gas or power line is not.',lesson:'soil',load:0,kind:'safety',order:-1,notes:[],pinned:true});
+  slots.forEach(sl=>sl.tasks.sort((x,y)=>(y.pinned?1:0)-(x.pinned?1:0)||x.order-y.order));
+  return {a,slots,deferred,banners,cap,last:FROST[a.zone][0],first};
+}
+// ENGINE END
+/* ---------- UI ---------- */
+const $=(s,r=document)=>r.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const KEY='freedomos-land-planner-v1';
+let store={a:null,done:{},notes:{}};
+try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o&&typeof o==='object')store={a:o.a||null,done:o.done||{},notes:o.notes||{}}}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(store))}catch(e){}};
+const sampleDone={};
+
+const OPT={
+  acres:[['lt1','Under 1 acre'],['1-3','1 to 3 acres'],['4-10','4 to 10 acres'],['10+','10+ acres']],
+  tenure:[['own','I own it'],['rent','I rent it'],['shopping','Still shopping for land']],
+  cover:[['lawn','Lawn'],['woods','Woods'],['field','Open field'],['garden','Existing garden'],['buildings','Buildings']],
+  terrain:[['flat','Mostly flat'],['sloped','Sloped'],['mixed','A mix']],
+  water:[['city','City water'],['well','Well'],['creek','Pond or creek'],['rain','Rain catchment']],
+  flags:[['wet','Wet spots'],['clay','Heavy clay'],['sandy','Very sandy'],['shade','Mostly shade'],['industrial','Past industrial use or dumping'],['oldpaint','Painted buildings from before 1978'],['unknown','Old orchard or history unknown']],
+  goals:[['veg','Grow most of our vegetables'],['trees','Fruit and nut trees'],['chickens','Chickens'],['grocery','Cut grocery costs'],['emergency','Be ready for emergencies'],['income','Earn some income'],['skills','Learn skills for later']],
+  experience:[['none','Never gardened'],['some','A few seasons'],['exp','Experienced']],
+  have:[['tools','Basic tools'],['compost','Compost going'],['bed','A garden bed'],['animals','Animals']],
+  hours:[['1-2','1 to 2 hours'],['3-6','3 to 6 hours'],['7+','7 or more']],
+  budget:[['tiny','Very small'],['modest','Modest'],['flex','Flexible']]
+};
+const lab=(k,v)=>((OPT[k]||[]).find(o=>o[0]===v)||[0,v])[1];
+const SAM={zone:6,acres:'1-3',tenure:'own',cover:['lawn'],terrain:'flat',water:['well'],flags:[],goals:['veg','chickens'],experience:'none',have:['tools'],hours:'3-6',budget:'modest'};
+
+function recap(a){
+  const n=norm(a),out=[];
+  out.push('Zone '+n.zone+(n.assumedZone?' (assumed)':''),lab('acres',n.acres),lab('tenure',n.tenure));
+  n.water.forEach(w=>out.push(lab('water',w)));
+  out.push(n.goals.map(g=>lab('goals',g)).join(', '),lab('experience',n.experience),lab('hours',n.hours)+' a week');
+  return out.filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('');
+}
+
+function taskHTML(t,pfx,done,sample){
+  const id=pfx+t.id,L=t.lesson?LESSONS[t.lesson]:null;
+  const dots=[1,2,3].map(i=>`<i class="${i<=t.load?'on':''}"></i>`).join('');
+  const w=t.load===0?'no time':t.load===1?'small':t.load===2?'medium':'big';
+  return `<div class="task${done?' is-done':''}" data-tid="${esc(t.id)}">
+    <input type="checkbox" id="done-${esc(id)}" ${done?'checked':''}>
+    <div>
+      <label class="ttitle" for="done-${esc(id)}">${esc(t.title)}</label>
+      <p class="twhy">${esc(t.why)}</p>
+      ${(t.notes||[]).map(n=>`<p class="tnote">${esc(n)}</p>`).join('')}
+      <div class="tmeta">
+        ${t.kind==='safety'?'<span class="tag-safe mono">Safety first</span>':''}
+        ${L?`<span class="pill ${L.s}">${esc(L.t)} &middot; ${L.s==='review'?'in review':'planned'}</span>`:''}
+        ${t.load?`<span class="dots" role="img" aria-label="Effort: ${w}">${dots}</span>`:''}
+        ${sample||t.kind==='care'?'':`<button type="button" class="linkbtn" data-note="${esc(id)}">${store.notes[id]?'Edit note':'Add a note'}</button>`}
+      </div>
+      ${sample?'':`<div class="notebox" hidden><label class="sr" for="note-${esc(id)}">Your note</label><textarea id="note-${esc(id)}" rows="3" placeholder="What happened? What would you change?"></textarea></div>`}
+    </div></div>`;
+}
+
+function planHTML(p,pfx,sample){
+  const a=p.a,doneMap=sample?sampleDone:store.done;
+  const total=p.slots.reduce((n,s)=>n+s.tasks.length,0);
+  const nDone=p.slots.reduce((n,s)=>n+s.tasks.filter(t=>doneMap[pfx+t.id]).length,0);
+  const first30=p.slots[0].tasks.filter(t=>t.kind!=='care');
+  const [last,first]=[p.last,p.first];
+  const cells=p.slots.map(s=>{
+    const st=frozen(a.zone,s.cm)?'frozen':(s.cm>last&&s.cm<first)?'free':'risk';
+    const c={frozen:'var(--st-frozen)',free:'var(--st-free)',risk:'var(--st-risk)'}[st];
+    return `<div class="cell" style="--c:${c}" title="${MONTHS_LONG[s.cm]}: ${st==='frozen'?'ground frozen':st==='free'?'frost-free':'frost possible'}">${MONTHS[s.cm].slice(0,3)}<small>${s.tasks.length} task${s.tasks.length===1?'':'s'}</small></div>`;
+  }).join('');
+  const banners=p.banners.map(b=>`<div class="banner"><b>${esc(b.h)}</b> ${esc(b.p)}${b.zone?' <a href="https://planthardiness.ars.usda.gov/" target="_blank" rel="noopener">USDA zone map</a>':''}</div>`).join('');
+  const months=p.slots.map(s=>{
+    const sea=seasonOf(s.cm),b=[];
+    if(frozen(a.zone,s.cm))b.push('Ground frozen');
+    if(s.cm===last)b.push('Last spring frost about now');
+    if(s.cm===first)b.push('First fall frost about now');
+    const body=s.tasks.length?s.tasks.map(t=>taskHTML(t,pfx,!!doneMap[pfx+t.id],sample)).join(''):'<p class="rest">A rest month. Nothing needed.</p>';
+    return `<section class="month" aria-labelledby="${pfx}m${s.rel}"><div class="tab ${sea}"><b id="${pfx}m${s.rel}">${MONTHS[s.cm]}</b><small>${sea}</small></div>
+      <div>${b.length?`<div class="badges">${b.map(x=>`<span class="badge mono">${x}</span>`).join('')}</div>`:''}${body}</div></section>`;
+  }).join('');
+  const later=p.deferred.length?`<div class="later"><h3 style="font-size:1.3rem">Looking ahead to year two</h3><ul>${p.deferred.map(d=>`<li><b>${esc(d.title)}.</b> ${esc(d.why)}</li>`).join('')}</ul></div>`:'';
+  const nl=p.slots.flatMap(s=>s.tasks).filter(t=>t.lesson);
+  const rev=new Set(nl.filter(t=>LESSONS[t.lesson].s==='review').map(t=>t.lesson)).size;
+  const pln=new Set(nl.filter(t=>LESSONS[t.lesson].s==='planned').map(t=>t.lesson)).size;
+  return `<div class="recap">${recap(a)}</div>${banners}
+    <div class="stripbox"><p class="mono">Your year, starting ${MONTHS_LONG[a.startMonth]}</p>
+      <div class="strip">${cells}</div>
+      <div class="legend"><span><i style="background:var(--st-frozen)"></i>Ground frozen</span><span><i style="background:var(--st-risk)"></i>Frost possible</span><span><i style="background:var(--st-free)"></i>Frost-free</span></div></div>
+    <div class="stripbox"><p class="mono" id="${pfx}count">${nDone} of ${total} done</p><div class="progress"><span id="${pfx}bar" style="width:${total?Math.round(100*nDone/total):0}%"></span></div></div>
+    <div class="months">${months}</div>${later}
+    <p class="hint" style="margin-top:1.5rem">Lessons: ${rev} in review, ${pln} planned. Nothing here is published guidance until each lesson passes its source checks.</p>`;
+}
+
+function wirePlan(root,p,pfx,sample){
+  const doneMap=sample?sampleDone:store.done;
+  const all=p.slots.flatMap(s=>s.tasks);
+  if(root._h){root.removeEventListener('change',root._h.c);root.removeEventListener('click',root._h.k)}
+  const refresh=()=>{
+    const n=all.filter(t=>doneMap[pfx+t.id]).length;
+    $('#'+pfx+'count',root).textContent=n+' of '+all.length+' done';
+    $('#'+pfx+'bar',root).style.width=(all.length?Math.round(100*n/all.length):0)+'%';
+  };
+  const onChange=e=>{
+    const el=e.target;if(el.type!=='checkbox')return;
+    const row=el.closest('.task');doneMap[pfx+row.dataset.tid]=el.checked;
+    row.classList.toggle('is-done',el.checked);if(!sample)save();refresh();
+  };
+  const onClick=e=>{
+    const b=e.target.closest('[data-note]');if(!b)return;
+    const box=b.closest('.task').querySelector('.notebox');box.hidden=!box.hidden;
+    if(!box.hidden)box.querySelector('textarea').focus();
+  };
+  root._h={c:onChange,k:onClick};
+  root.addEventListener('change',onChange);
+  if(sample)return;
+  root.addEventListener('click',onClick);
+  root.querySelectorAll('.notebox textarea').forEach(ta=>{
+    const id=ta.id.slice(5);ta.value=store.notes[id]||'';
+    ta.addEventListener('input',()=>{store.notes[id]=ta.value;save()});
+    if(ta.value)ta.parentElement.hidden=false;
+  });
+}
+
+function mountPlan(el,a,pfx,sample){
+  const p=schedule(a);
+  el.innerHTML=planHTML(p,pfx,sample);
+  wirePlan(el,p,pfx,sample);
+  return p;
+}
+/* ---------- questionnaire ---------- */
+const ZONES=[['','Not sure yet'],...[3,4,5,6,7,8,9,10].map(z=>[String(z),'Zone '+z+(z===3?' (coldest winters)':z===10?' (rarely freezes)':'')])];
+const STEPS=[
+  {t:'Your land',b:'Where it is and what is on it.',qs:[
+    {id:'zone',type:'select',label:'Hardiness zone',hint:'It sets your frost dates. Look it up by ZIP on the USDA map if you are not sure.',opts:ZONES},
+    {id:'acres',type:'single',label:'How much land?',req:1},
+    {id:'tenure',type:'single',label:'Your situation',req:1},
+    {id:'cover',type:'multi',label:'What is on it now?'}]},
+  {t:'Ground and water',b:'What you already know about the site.',qs:[
+    {id:'terrain',type:'single',label:'Shape of the land'},
+    {id:'water',type:'multi',label:'Where does your water come from?'},
+    {id:'flags',type:'multi',label:'Anything you already know about?',hint:'Pick all that apply. Skip this if none do.'}]},
+  {t:'Your goals',b:'Pick up to three. The plan puts these first.',qs:[
+    {id:'goals',type:'multi',label:'What do you want from the land?',max:3,req:1}]},
+  {t:'You',b:'So the plan fits your real life.',qs:[
+    {id:'experience',type:'single',label:'Growing experience',req:1},
+    {id:'have',type:'multi',label:'What do you already have?'},
+    {id:'hours',type:'single',label:'Hours per week you can give',req:1},
+    {id:'budget',type:'single',label:'Budget for year one'},
+    {id:'startMonth',type:'select',label:'Starting in',opts:MONTHS_LONG.map((m,i)=>[String(i),m])}]}
+];
+let draft={},stepIdx=0;
+
+function qHTML(q){
+  if(q.type==='select'){
+    const cur=String(draft[q.id]??'');
+    return `<div class="q"><label for="q-${q.id}"><b style="font:700 1.1rem var(--font-display)">${esc(q.label)}</b></label>${q.hint?`<p class="hint">${esc(q.hint)} <a href="https://planthardiness.ars.usda.gov/" target="_blank" rel="noopener">USDA zone map</a></p>`:''}<select id="q-${q.id}" name="${q.id}">${q.opts.map(o=>`<option value="${o[0]}"${cur===o[0]?' selected':''}>${esc(o[1])}</option>`).join('')}</select></div>`;
+  }
+  const multi=q.type==='multi',cur=draft[q.id]||(multi?[]:'');
+  const chips=OPT[q.id].map(o=>{
+    const on=multi?cur.includes(o[0]):cur===o[0],cid='q-'+q.id+'-'+o[0].replace('+','p');
+    return `<label class="chip"><input type="${multi?'checkbox':'radio'}" id="${cid}" name="${q.id}" value="${o[0]}"${on?' checked':''}><span>${esc(o[1])}</span></label>`;
+  }).join('');
+  return `<fieldset class="q"><legend>${esc(q.label)}</legend>${q.hint?`<p class="hint">${esc(q.hint)}</p>`:''}<div class="chips" data-q="${q.id}">${chips}</div></fieldset>`;
+}
+function applyMax(){
+  STEPS[stepIdx].qs.filter(q=>q.max).forEach(q=>{
+    const boxes=[...document.querySelectorAll(`#land-form input[name="${q.id}"]`)];
+    const n=boxes.filter(b=>b.checked).length;
+    boxes.forEach(b=>{b.disabled=!b.checked&&n>=q.max});
+  });
+}
+function renderStep(){
+  const st=STEPS[stepIdx],last=stepIdx===STEPS.length-1;
+  $('#land-step-label').textContent='Step '+(stepIdx+1)+' of '+STEPS.length;
+  $('#land-title').textContent=st.t;$('#land-blurb').textContent=st.b;
+  $('#land-seg').innerHTML=STEPS.map((_,i)=>`<span class="${i<=stepIdx?'on':''}"></span>`).join('');
+  $('#land-form').innerHTML=st.qs.map(qHTML).join('')+`<p class="err" id="land-err" role="alert" hidden></p>
+    <div class="nav-row"><button type="button" class="btn btn-line" id="land-back"${stepIdx===0?' hidden':''}>Back</button><button type="button" class="btn btn-sun" id="land-next">${last?'Build my plan':'Next'}</button></div>`;
+  applyMax();
+}
+function renderIntake(){
+  draft={...(store.a||{})};
+  if(!Number.isInteger(draft.startMonth))draft.startMonth=new Date().getMonth();
+  stepIdx=0;renderStep();
+}
+$('#land-form').addEventListener('change',e=>{
+  const el=e.target,id=el.name;if(!id)return;
+  if(el.tagName==='SELECT'){draft[id]=id==='startMonth'?Number(el.value):el.value;return}
+  if(el.type==='checkbox'){const s=new Set(draft[id]||[]);el.checked?s.add(el.value):s.delete(el.value);draft[id]=[...s];applyMax()}
+  else draft[id]=el.value;
+});
+$('#land-form').addEventListener('click',e=>{
+  if(e.target.id==='land-back'){stepIdx=Math.max(0,stepIdx-1);renderStep();window.scrollTo(0,0);return}
+  if(e.target.id!=='land-next')return;
+  const miss=STEPS[stepIdx].qs.filter(q=>q.req&&!(Array.isArray(draft[q.id])?draft[q.id].length:draft[q.id]));
+  const err=$('#land-err');
+  if(miss.length){err.textContent='Please answer: '+miss.map(q=>q.label.replace('?','')).join(', ')+'.';err.hidden=false;return}
+  if(stepIdx<STEPS.length-1){stepIdx++;renderStep();window.scrollTo(0,0);return}
+  store.a={...draft};save();location.hash='plan';
+});
+
+/* ---------- feedback ---------- */
+const FB={use:[['yes','Yes, I would start soon'],['maybe','Maybe, if it fits my situation'],['no','Not for me']],pay:[['free','Only if free'],['once','A one-time purchase'],['sub','A monthly or yearly subscription']]};
+let fb={use:'',pay:''};
+function renderFeedback(){
+  ['use','pay'].forEach(k=>{$('#fb-'+k).innerHTML=FB[k].map(o=>`<label class="chip"><input type="radio" id="fb-${k}-${o[0]}" name="fb-${k}" value="${o[0]}"${fb[k]===o[0]?' checked':''}><span>${esc(o[1])}</span></label>`).join('')});
+}
+$('#fb-form').addEventListener('change',e=>{const m=/^fb-(use|pay)$/.exec(e.target.name||'');if(m)fb[m[1]]=e.target.value});
+$('#fb-copy').addEventListener('click',async()=>{
+  const a=store.a?norm(store.a):null,t=(k)=>(FB[k].find(o=>o[0]===fb[k])||[0,'(no answer)'])[1];
+  const lines=['FreedomOS land planner feedback','Name: '+($('#fb-name').value.trim()||'(not given)'),
+    'Would use it: '+t('use'),'Would pay: '+t('pay'),'Fair price: '+($('#fb-price').value.trim()||'(no answer)'),
+    'Missing or wrong: '+($('#fb-missing').value.trim()||'(no answer)'),'',
+    a?'Their plan: zone '+a.zone+', '+lab('acres',a.acres)+', '+lab('tenure',a.tenure)+', goals: '+a.goals.map(g=>lab('goals',g)).join(', ')+', '+lab('hours',a.hours)+' a week':'They only viewed the sample plan.'];
+  const out=$('#fb-out');out.value=lines.join('\n');out.hidden=false;
+  try{await navigator.clipboard.writeText(out.value);$('#fb-status').textContent='Copied. Paste it into a message to whoever sent you this page.'}
+  catch(err){out.focus();out.select();$('#fb-status').textContent='Select the text below and copy it, then send it to whoever shared this page.'}
+});
+
+/* ---------- topographic hero ---------- */
+const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+const topo={cv:$('#topo'),on:false,raf:0,last:0,t:0};
+const HILLS=[[.80,.30,1.0,.20,0],[.62,.70,.7,.16,1.7],[.95,.80,.8,.22,3.1],[.35,.95,.5,.18,4.4],[.18,.25,.4,.15,5.2]];
+const SEG=[[],[[3,2]],[[2,1]],[[3,1]],[[0,1]],[[0,3],[1,2]],[[0,2]],[[0,3]],[[0,3]],[[0,2]],[[0,1],[3,2]],[[0,1]],[[3,1]],[[2,1]],[[3,2]],[]];
+function drawTopo(t){
+  const cv=topo.cv,w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;
+  const dpr=Math.min(window.devicePixelRatio||1,2),W=Math.round(w*dpr),H=Math.round(h*dpr);
+  if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}
+  const ctx=cv.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+  const cs=Math.max(9,Math.round(w/130)),cols=Math.ceil(w/cs)+1,rows=Math.ceil(h/cs)+1,r=h/w;
+  const g=new Float32Array(cols*rows);
+  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+    const x=i*cs/w,y=j*cs/w;let v=0;
+    for(const [hx,hy,ha,hs,hp] of HILLS){
+      const cx=hx+.02*Math.sin(t*.00012+hp),cy=hy*r+.02*Math.cos(t*.0001+hp),dx=x-cx,dy=y-cy;
+      v+=ha*Math.exp(-(dx*dx+dy*dy)/(2*hs*hs));
+    }
+    g[j*cols+i]=v+.04*Math.sin(9*x+t*.0003)*Math.cos(7*y);
+  }
+  for(let li=0;li<12;li++){
+    const L=.12+li*.085,major=li%4===0;
+    ctx.beginPath();
+    for(let j=0;j<rows-1;j++)for(let i=0;i<cols-1;i++){
+      const a=g[j*cols+i],b=g[j*cols+i+1],c=g[(j+1)*cols+i+1],d=g[(j+1)*cols+i];
+      const idx=(a>=L?8:0)+(b>=L?4:0)+(c>=L?2:0)+(d>=L?1:0);if(idx===0||idx===15)continue;
+      const x0=i*cs,y0=j*cs;
+      const pt=e=>e===0?[x0+cs*(L-a)/(b-a),y0]:e===1?[x0+cs,y0+cs*(L-b)/(c-b)]:e===2?[x0+cs*(L-d)/(c-d),y0+cs]:[x0,y0+cs*(L-a)/(d-a)];
+      for(const [e1,e2] of SEG[idx]){const p1=pt(e1),p2=pt(e2);ctx.moveTo(p1[0],p1[1]);ctx.lineTo(p2[0],p2[1])}
+    }
+    ctx.strokeStyle=major?'rgba(198,234,107,.8)':'rgba(198,234,107,.34)';ctx.lineWidth=major?2:1.2;ctx.stroke();
+  }
+}
+function loop(ts){if(!topo.on)return;if(ts-topo.last>50){topo.last=ts;topo.t=ts;drawTopo(ts)}topo.raf=requestAnimationFrame(loop)}
+function topoStart(){drawTopo(topo.t);if(reduce.matches||topo.on)return;topo.on=true;topo.raf=requestAnimationFrame(loop)}
+function topoStop(){topo.on=false;cancelAnimationFrame(topo.raf)}
+window.addEventListener('resize',()=>drawTopo(topo.t));
+document.addEventListener('visibilitychange',()=>{document.hidden?topoStop():(!$('#v-home').hidden&&topoStart())});
+
+/* ---------- routing ---------- */
+function renderPlanView(){
+  const root=$('#my-plan');
+  root.innerHTML='<p class="kicker mono">Your plan</p><h1>Your first year.</h1><p class="sub">Built from your answers by simple rules. Tick tasks off and add notes as you go. Everything is saved on this device.</p><div id="my-plan-body"></div>';
+  mountPlan($('#my-plan-body'),store.a,'my-',false);
+}
+function route(){
+  const h=location.hash.replace('#',''),v=['land','plan','feedback'].includes(h)?h:'home';
+  if(v==='plan'&&!store.a){location.hash='land';return}
+  ['home','land','plan','feedback'].forEach(n=>{$('#v-'+n).hidden=n!==v});
+  if(v==='land')renderIntake();
+  if(v==='plan')renderPlanView();
+  if(v==='feedback')renderFeedback();
+  window.scrollTo(0,0);
+  if(v==='home'){
+    $('#resume').hidden=!store.a;topoStart();
+    const el=h&&document.getElementById(h);if(el)el.scrollIntoView();
+  }else topoStop();
+}
+mountPlan($('#sample-plan'),{...SAM,startMonth:new Date().getMonth()},'sam-',true);
+window.addEventListener('hashchange',route);
+route();
+</script>
+
+</body></html>
