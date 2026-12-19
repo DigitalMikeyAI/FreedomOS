@@ -10,8 +10,11 @@ import {
   UNCHECKED_LABEL,
   problemMessage,
   renderLanding,
+  nowLabel,
   renderLessonPill,
   renderNoPlan,
+  renderNowInner,
+  renderThisMonth,
   renderPlan,
   renderPlanPage,
   renderQuestionStep,
@@ -20,6 +23,7 @@ import {
 import { buildPlan } from '../src/plan/schedule.js';
 import { SAMPLE_ANSWERS, STEPS, checkStep } from '../src/plan/questions.js';
 import { LESSONS } from '../src/plan/lessons.js';
+import { planPosition } from '../src/plan/tracker.js';
 import { createApp } from '../src/app.js';
 import seedArticles from '../src/content/index.js';
 
@@ -217,4 +221,93 @@ test('the last questionnaire step asks for the starting year', () => {
   assert.ok(html.includes('<label class="q-label" for="q-startYear">Starting year</label>'));
   for (const y of ['2025', '2026']) assert.ok(html.includes(`<option value="${y}">${y}</option>`), y);
   assert.ok(html.includes('<option value="2027" selected>2027</option>'));
+});
+
+// --- Season tracker: the "This month" panel ---
+
+/** Sam's plan starting March 2027, viewed on `today`. */
+const trackedPage = (today, opts = {}) =>
+  renderPlanPage(buildPlan({ ...SAMPLE_ANSWERS, startMonth: 2, startYear: 2027 }), { today, ...opts });
+const panelOf = (page) => page.slice(page.indexOf('data-now'), page.indexOf('class="year-heading"'));
+
+test('the plan page opens the tracker on today\'s month', () => {
+  const page = trackedPage(new Date(2027, 5, 10)); // June 2027 = month 4
+  assert.ok(page.indexOf('data-now') < page.indexOf('data-plan="mine"'), 'panel sits above the whole year');
+  assert.ok(page.includes('<h2 class="year-heading">The whole year</h2>'));
+  const panel = panelOf(page);
+  assert.ok(panel.includes('Showing June 2027, month 4 of 12'));
+  assert.ok(panel.includes('aria-live="polite"'));
+  assert.ok(panel.includes('class="tab summer"'));
+  assert.ok(panel.includes('class="frost-chip free mono">Frost-free</span>')); // zone 6, June
+  assert.ok(panel.includes('aria-label="Previous month: May 2027"'));
+  assert.ok(panel.includes('aria-label="Next month: July 2027"'));
+  assert.ok(!panel.includes('data-now-today'), 'already on today');
+  assert.ok(panel.includes('Started March 2027.'));
+});
+
+test('tracker buttons stop at the ends and offer a way back to today', () => {
+  const plan = buildPlan({ ...SAMPLE_ANSWERS, startMonth: 2, startYear: 2027 });
+  const position = planPosition(plan.answers, new Date(2027, 5, 10));
+  const first = renderNowInner(plan, { position, viewIndex: 0 });
+  assert.ok(first.includes('data-now-step="-1" aria-label="Previous month" disabled'));
+  assert.ok(first.includes('data-now-today>Back to today'));
+  const last = renderNowInner(plan, { position, viewIndex: 11 });
+  assert.ok(last.includes('data-now-step="1" aria-label="Next month" disabled'));
+  assert.equal(nowLabel(plan, position, 11), 'Showing February 2028, month 12 of 12');
+  assert.equal(nowLabel(plan, position, 40), 'Showing February 2028, month 12 of 12');
+});
+
+test('tracker before the plan starts, after year one, and with a guessed year', () => {
+  const before = panelOf(trackedPage(new Date(2026, 11, 19)));
+  assert.ok(before.includes('Your plan starts in March 2027.'));
+  assert.ok(before.includes('Showing March 2027, month 1 of 12'));
+  const after = panelOf(trackedPage(new Date(2028, 8, 1)));
+  assert.ok(after.includes('Year one is over.'));
+  assert.ok(after.includes('Showing February 2028, month 12 of 12'));
+  // A plan saved before the year question: the year is guessed and says so.
+  const old = renderPlanPage(buildPlan({ ...SAMPLE_ANSWERS, startMonth: 11 }), { today: new Date(2027, 2, 1) });
+  const panel = panelOf(old);
+  assert.ok(panel.includes('Started December 2026 (year guessed'));
+  assert.ok(panel.includes('Wrong year? Use the Edit my answers button at the top.'));
+  assert.ok(panel.includes('Showing March 2027, month 4 of 12'));
+});
+
+test('unticked earlier tasks are carried into the panel with where they came from', () => {
+  const plan = buildPlan({ ...SAMPLE_ANSWERS, startMonth: 2, startYear: 2027 });
+  const firstIds = plan.months[0].tasks.map((t) => t.id);
+  const page = trackedPage(new Date(2027, 4, 1), { done: { [firstIds[0]]: true } }); // May = month 3
+  const panel = panelOf(page);
+  assert.ok(panel.includes('Still to do from earlier'));
+  assert.ok(panel.includes('From March'));
+  assert.ok(panel.includes('From April'));
+  assert.ok(!panel.includes(`data-done="${firstIds[0]}"`), 'ticked task is not carried');
+  assert.ok(panel.includes(`data-done="${firstIds[1]}"`));
+  // Carried safety tasks keep their label.
+  assert.ok(panel.includes('Safety first'));
+  assert.ok(panel.includes(UNCHECKED_LABEL));
+  // Nothing carried in the first month.
+  assert.ok(!panelOf(trackedPage(new Date(2027, 2, 1))).includes('Still to do from earlier'));
+});
+
+test('the panel never duplicates element ids and has no second note box', () => {
+  const page = trackedPage(new Date(2027, 7, 1), { notes: { bed: 'Built it' } });
+  const ids = [...page.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+  const dupes = ids.filter((id, i) => ids.indexOf(id) !== i);
+  assert.deepEqual(dupes, []);
+  const panel = panelOf(page);
+  assert.ok(!panel.includes('<textarea'));
+  assert.ok(!panel.includes('data-note-toggle'));
+  assert.equal(page.split('>Built it</textarea>').length - 1, 1);
+});
+
+test('the panel never shows draft article titles', async () => {
+  const app = await createApp();
+  const plan = buildPlan({ ...SAMPLE_ANSWERS, startMonth: 2, startYear: 2027 });
+  for (let viewIndex = 0; viewIndex < 12; viewIndex += 1) {
+    const html = renderThisMonth(plan, {
+      position: planPosition(plan.answers, new Date(2028, 0, 1)), viewIndex, publicCatalog: app.projection.publicCatalog,
+    });
+    for (const article of seedArticles) assert.ok(!html.includes(article.title), `${article.id} title leaked`);
+    assert.ok(!html.includes('published'.concat(' &middot;')));
+  }
 });
