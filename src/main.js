@@ -13,6 +13,7 @@ import { STEPS, checkStep } from './plan/questions.js';
 import { cleanAnswers, loadStore, saveStore } from './plan/storage.js';
 import { renderNoPlan, renderPlanPage, renderQuestionStep } from './ui/planner-render.js';
 import { startTopo } from './ui/topo.js';
+import { initThemeToggle } from './ui/theme.js';
 
 function mountError(root, message) {
   root.innerHTML =
@@ -243,6 +244,16 @@ async function start() {
   const searchForm = document.getElementById('search-form');
   const searchInput = document.getElementById('search-input');
   const skipLink = document.getElementById('skip-link');
+
+  const themeButton = document.getElementById('theme-toggle');
+  if (themeButton) {
+    initThemeToggle({
+      button: themeButton,
+      root: document.documentElement,
+      storage: browserStorage(),
+      media: window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null,
+    });
+  }
 
   if (!root) return;
 
