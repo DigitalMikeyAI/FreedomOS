@@ -11,7 +11,8 @@ import { createApp } from './app.js';
 import { buildPlan } from './plan/schedule.js';
 import { STEPS, checkStep } from './plan/questions.js';
 import { cleanAnswers, loadStore, saveStore } from './plan/storage.js';
-import { renderNoPlan, renderPlanPage, renderQuestionStep } from './ui/planner-render.js';
+import { clampIndex, planPosition } from './plan/tracker.js';
+import { nowLabel, renderNoPlan, renderNowInner, renderPlanPage, renderQuestionStep } from './ui/planner-render.js';
 import { startTopo } from './ui/topo.js';
 import { initThemeToggle } from './ui/theme.js';
 
@@ -81,6 +82,7 @@ function createPlanner(app, root) {
   const save = () => saveStore(storage, store);
   let stopTopo = null;
   let quiz = null; // { mount, step, draft } while #/start is open
+  let tracker = null; // { plan, position, viewIndex } while #/plan is open; not saved
 
   function applyMax(form) {
     for (const group of form.querySelectorAll('.choices[data-max]')) {
@@ -108,11 +110,36 @@ function createPlanner(app, root) {
       mount.innerHTML = renderNoPlan();
       return;
     }
-    mount.innerHTML = renderPlanPage(buildPlan(store.answers), {
+    const today = new Date();
+    const plan = buildPlan(store.answers);
+    const position = planPosition(plan.answers, today);
+    tracker = { plan, position, viewIndex: position.shownIndex };
+    mount.innerHTML = renderPlanPage(plan, {
       done: store.done,
       notes: store.notes,
       publicCatalog: app.projection.publicCatalog, // never the editorial catalog
+      today,
     });
+  }
+
+  /** Step the "This month" panel to another plan month. Only the panel changes. */
+  function showTrackerMonth(panel, viewIndex, pressed) {
+    tracker.viewIndex = clampIndex(viewIndex);
+    const inner = panel.querySelector('[data-now-inner]');
+    const label = panel.querySelector('[data-now-label]');
+    if (!inner || !label) return;
+    inner.innerHTML = renderNowInner(tracker.plan, {
+      position: tracker.position,
+      viewIndex: tracker.viewIndex,
+      done: store.done,
+      publicCatalog: app.projection.publicCatalog, // never the editorial catalog
+    });
+    label.textContent = nowLabel(tracker.plan, tracker.position, tracker.viewIndex);
+    // Keep keyboard focus on the same button; if it is now disabled (or gone,
+    // like "Back to today"), put focus on the month line instead.
+    const again = pressed ? inner.querySelector(pressed) : null;
+    if (again && !again.disabled) again.focus();
+    else label.focus();
   }
 
   function refreshCount(container) {
@@ -130,6 +157,7 @@ function createPlanner(app, root) {
       stopTopo?.();
       stopTopo = null;
       quiz = null;
+      tracker = null;
     },
 
     /** Called just after a new view is on the page. */
@@ -142,6 +170,7 @@ function createPlanner(app, root) {
       if (mount?.dataset.plannerMount === 'start') {
         const draft = structuredClone(store.answers ?? {});
         if (!Number.isInteger(draft.startMonth)) draft.startMonth = new Date().getMonth();
+        if (!Number.isInteger(draft.startYear)) draft.startYear = new Date().getFullYear();
         quiz = { mount, step: 0, draft };
         showStep(null, false);
       } else if (mount?.dataset.plannerMount === 'plan') {
@@ -155,7 +184,7 @@ function createPlanner(app, root) {
       if (form && quiz && el.name) {
         const id = el.name;
         if (el.tagName === 'SELECT') {
-          quiz.draft[id] = id === 'startMonth' ? Number(el.value) : el.value;
+          quiz.draft[id] = id === 'startMonth' || id === 'startYear' ? Number(el.value) : el.value;
         } else if (el.type === 'checkbox') {
           const picked = new Set(quiz.draft[id] ?? []);
           if (el.checked) picked.add(el.value);
@@ -168,15 +197,28 @@ function createPlanner(app, root) {
         return;
       }
       if (el.matches?.('input[data-done]')) {
-        const container = el.closest('[data-plan]');
-        if (!container) return;
-        el.closest('.task')?.classList.toggle('is-done', el.checked);
-        if (container.dataset.plan === 'mine') {
-          if (el.checked) store.done[el.dataset.done] = true;
-          else delete store.done[el.dataset.done];
-          save();
+        // Sam's sample plan: ticks are for trying it out and are not saved.
+        const sample = el.closest('[data-plan="sample"]');
+        if (sample) {
+          el.closest('.task')?.classList.toggle('is-done', el.checked);
+          refreshCount(sample);
+          return;
         }
-        refreshCount(container);
+        // The person's own plan. One task can show twice (in "This month"
+        // and in the whole year), so every copy is kept in step.
+        const page = el.closest('[data-planner-mount="plan"]');
+        if (!page) return;
+        const id = el.dataset.done;
+        if (el.checked) store.done[id] = true;
+        else delete store.done[id];
+        save();
+        for (const box of page.querySelectorAll('input[data-done]')) {
+          if (box.dataset.done !== id) continue;
+          box.checked = el.checked;
+          box.closest('.task')?.classList.toggle('is-done', el.checked);
+        }
+        const year = page.querySelector('[data-plan="mine"]');
+        if (year) refreshCount(year);
       }
     },
 
@@ -201,6 +243,19 @@ function createPlanner(app, root) {
         toggle.setAttribute('aria-expanded', String(!box.hidden));
         if (!box.hidden) box.querySelector('textarea')?.focus();
         return;
+      }
+      const panel = target.closest?.('[data-now]');
+      if (panel && tracker) {
+        const step = target.closest('[data-now-step]');
+        if (step && !step.disabled) {
+          const dir = Number(step.dataset.nowStep);
+          showTrackerMonth(panel, tracker.viewIndex + dir, `[data-now-step="${dir}"]`);
+          return;
+        }
+        if (target.closest('[data-now-today]')) {
+          showTrackerMonth(panel, tracker.position.shownIndex, null);
+          return;
+        }
       }
       if (target.closest?.('[data-step-back]') && quiz) {
         quiz.step = Math.max(0, quiz.step - 1);

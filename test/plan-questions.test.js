@@ -5,13 +5,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  checkStep, HOURS_CAPACITY, labelFor, normalizeAnswers, OPTIONS, SAMPLE_ANSWERS, STEPS,
+  checkStep, guessStartYear, HOURS_CAPACITY, isPlanYear, labelFor, normalizeAnswers, OPTIONS, SAMPLE_ANSWERS, STEPS,
+  yearChoices,
 } from '../src/plan/questions.js';
 
 test('every pick-one and pick-any question has answer choices with unique values', () => {
   for (const step of STEPS) {
     for (const q of step.questions) {
-      const choices = q.type === 'select' ? q.choices : OPTIONS[q.id];
+      // The year question's choices come from today's date (yearChoices).
+      const choices = q.yearChoices ? yearChoices(new Date(2026, 11, 19)) : q.type === 'select' ? q.choices : OPTIONS[q.id];
       assert.ok(Array.isArray(choices) && choices.length > 0, q.id);
       const values = choices.map(([value]) => value);
       assert.equal(new Set(values).size, values.length, `${q.id} has duplicate values`);
@@ -75,4 +77,45 @@ test('the sample answers pass every questionnaire step', () => {
     const result = checkStep(i, SAMPLE_ANSWERS);
     assert.deepEqual(result, { missing: [], tooMany: [] }, `step ${i}`);
   });
+});
+
+test('a saved start year is kept; a missing one stays empty for the tracker to guess', () => {
+  assert.equal(normalizeAnswers({ startMonth: 2, startYear: 2025 }).startYear, 2025);
+  assert.equal(normalizeAnswers({ startMonth: 2 }).startYear, null);
+});
+
+test('migration: an old plan with no start year gets the most recent year its month arrived', () => {
+  // March start, today December 2026: March 2026 has already come.
+  assert.equal(guessStartYear(2, new Date(2026, 11, 19)), 2026);
+  // December start, today March 2027: the last December was 2026.
+  assert.equal(guessStartYear(11, new Date(2027, 2, 1)), 2026);
+  // Starting this very month counts as this year.
+  assert.equal(guessStartYear(11, new Date(2026, 11, 1)), 2026);
+});
+
+test('broken start years are not trusted', () => {
+  const today = new Date(2026, 11, 19);
+  for (const startYear of ['2026', 2026.5, 1999, 2101, NaN, null, -1]) {
+    assert.equal(normalizeAnswers({ startMonth: 0, startYear }, { today }).startYear, null, String(startYear));
+  }
+  assert.equal(isPlanYear(2000), true);
+  assert.equal(isPlanYear(2100), true);
+});
+
+test('normalizing twice keeps the "assumed zone" mark', () => {
+  const once = normalizeAnswers({}, { today: new Date(2026, 11, 19) });
+  const twice = normalizeAnswers(once, { today: new Date(2030, 0, 1) });
+  assert.equal(twice.assumedZone, true);
+  assert.equal(twice.zone, 6);
+  assert.equal(twice.startMonth, 11);
+});
+
+test('the starting-year question offers last, this and next year, plus a saved older year', () => {
+  const today = new Date(2026, 11, 19);
+  assert.deepEqual(yearChoices(today).map(([v]) => v), ['2025', '2026', '2027']);
+  assert.deepEqual(yearChoices(today, 2022).map(([v]) => v), ['2022', '2025', '2026', '2027']);
+  assert.deepEqual(yearChoices(today, 'evil').map(([v]) => v), ['2025', '2026', '2027']);
+  const q = STEPS.flatMap((s) => s.questions).find((x) => x.id === 'startYear');
+  assert.equal(q.type, 'select');
+  assert.ok(!q.required);
 });

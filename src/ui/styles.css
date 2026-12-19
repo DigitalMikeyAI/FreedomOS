@@ -909,6 +909,27 @@ a.pill.published { background: var(--leaf); color: var(--leaf-fg); text-decorati
 .later li { margin: 0.4rem 0; }
 .lesson-count { margin-top: 1.5rem; }
 
+/* Season tracker: "This month" panel at the top of the plan page */
+.now { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: clamp(1rem, 3vw, 1.8rem); margin-top: 1.8rem; box-shadow: var(--shadow); }
+.now h2 { font-size: clamp(1.6rem, 4.5vw, 2.2rem); font-weight: 800; }
+.now .sub { margin-top: 0.5rem; }
+.now .now-label { margin-top: 1.2rem; color: var(--fg-2); }
+.now-label:focus { outline: none; }
+.now-label:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+.now-nav { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.6rem; }
+.now-nav .btn { min-height: 44px; padding: 0.55rem 1.1rem; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+.now-month { border-top: 0; margin-top: 0.6rem; }
+.frost-chip { color: var(--season-fg); border-radius: 4px; padding: 0.15rem 0.5rem; }
+.carried { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.carried h3 { font-size: 1.3rem; }
+.now .carried .hint { margin: 0.3rem 0 0.4rem; }
+.carried-item { border-bottom: 1px dashed var(--line); padding-top: 0.6rem; }
+.carried-item:last-child { border-bottom: 0; }
+.carried-item .task { border-bottom: 0; padding-top: 0.3rem; }
+.from { color: var(--fg-2); }
+.year-heading { margin-top: 2.5rem; font-size: clamp(1.6rem, 4.5vw, 2.2rem); font-weight: 800; }
+
 @media (max-width: 560px) {
   .month { grid-template-columns: 62px minmax(0, 1fr); gap: 0.8rem; }
   .tab h3 { font-size: 1.3rem; }

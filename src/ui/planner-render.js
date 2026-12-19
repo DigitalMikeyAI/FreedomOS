@@ -11,9 +11,10 @@
  */
 
 import { escapeHtml } from '../library/safe-text.js';
-import { MONTHS, MONTHS_LONG, frostStatus, isGroundFrozen, seasonOf } from '../plan/calendar.js';
+import { MONTHS, MONTHS_LONG, frostStatus, seasonOf } from '../plan/calendar.js';
 import { lessonStatus } from '../plan/lessons.js';
-import { OPTIONS, STEPS, labelFor, normalizeAnswers } from '../plan/questions.js';
+import { OPTIONS, STEPS, labelFor, normalizeAnswers, yearChoices } from '../plan/questions.js';
+import { PLAN_MONTHS, clampIndex, monthBadges, monthView, planPosition, yearOfIndex } from '../plan/tracker.js';
 
 const USDA_ZONE_MAP = 'https://planthardiness.ars.usda.gov/';
 const zoneMapLink = `<a href="${USDA_ZONE_MAP}" target="_blank" rel="noopener noreferrer">USDA zone map</a>`;
@@ -121,10 +122,7 @@ export function renderPlan(plan, { prefix, kind, done = {}, notes = {}, interact
   const monthHtml = months
     .map((slot) => {
       const season = seasonOf(slot.month);
-      const badges = [];
-      if (isGroundFrozen(a.zone, slot.month)) badges.push('Ground frozen');
-      if (slot.month === lastFrost) badges.push('Last spring frost about now');
-      if (slot.month === firstFrost) badges.push('First fall frost about now');
+      const badges = monthBadges(a.zone, slot.month, lastFrost, firstFrost);
       const headingId = escapeHtml(`${prefix}m${slot.index}`);
       const body = slot.tasks.length
         ? slot.tasks
@@ -222,10 +220,11 @@ export function renderLanding({ samplePlan, publicCatalog = null, librarySection
   ].join('');
 }
 
-function renderQuestion(q, draft) {
+function renderQuestion(q, draft, today) {
   if (q.type === 'select') {
     const current = String(draft[q.id] ?? '');
-    const options = q.choices
+    const choices = q.yearChoices ? yearChoices(today, draft[q.id]) : q.choices;
+    const options = choices
       .map(([v, label]) => `<option value="${escapeHtml(v)}"${current === v ? ' selected' : ''}>${escapeHtml(label)}</option>`)
       .join('');
     const hint = q.hint ? `<p class="hint" id="q-${q.id}-hint">${escapeHtml(q.hint)} ${zoneMapLink}</p>` : '';
@@ -265,8 +264,9 @@ export function problemMessage(stepIndex, problems) {
  * @param {number} stepIndex 0..3
  * @param {object} draft answers so far
  * @param {{missing:string[], tooMany:string[]}|null} [problems] from checkStep()
+ * @param {{today?: Date}} [options] `today` sets the years offered for "Starting year"
  */
-export function renderQuestionStep(stepIndex, draft = {}, problems = null) {
+export function renderQuestionStep(stepIndex, draft = {}, problems = null, { today = new Date() } = {}) {
   const step = STEPS[stepIndex];
   if (!step) throw new RangeError(`No questionnaire step ${stepIndex}`);
   const isLast = stepIndex === STEPS.length - 1;
@@ -278,7 +278,7 @@ export function renderQuestionStep(stepIndex, draft = {}, problems = null) {
     `<p class="sub">${escapeHtml(step.blurb)}</p>`,
     `<div class="seg" aria-hidden="true">${STEPS.map((_, i) => `<span class="${i <= stepIndex ? 'on' : ''}"></span>`).join('')}</div>`,
     `<form class="panel" data-questionnaire novalidate>`,
-    step.questions.map((q) => renderQuestion(q, draft)).join(''),
+    step.questions.map((q) => renderQuestion(q, draft, today)).join(''),
     message ? `<p class="err" role="alert" tabindex="-1" data-step-error>${escapeHtml(message)}</p>` : '',
     `<div class="nav-row">`,
     stepIndex > 0 ? `<button type="button" class="btn btn-line" data-step-back>Back</button>` : `<a class="btn btn-line" href="#/">Back home</a>`,
@@ -287,14 +287,109 @@ export function renderQuestionStep(stepIndex, draft = {}, problems = null) {
   ].join('');
 }
 
-/** The person's own plan page. */
-export function renderPlanPage(plan, { done = {}, notes = {}, publicCatalog = null } = {}) {
+const FROST_LABEL = Object.freeze({ frozen: 'Ground frozen', free: 'Frost-free', risk: 'Frost possible' });
+
+/** "December 2026" for plan month `index`. */
+function monthName(plan, startYear, index) {
+  const at = clampIndex(index);
+  return `${MONTHS_LONG[plan.months[at].month]} ${yearOfIndex(plan.answers.startMonth, startYear, at)}`;
+}
+
+/** The words in the tracker's live line, e.g. "Showing June 2027, month 4 of 12". */
+export function nowLabel(plan, position, viewIndex) {
+  const at = clampIndex(viewIndex);
+  return `Showing ${monthName(plan, position.startYear, at)}, month ${at + 1} of ${PLAN_MONTHS}`;
+}
+
+/**
+ * The part of the "This month" panel that changes when the person steps
+ * between months: the buttons, the month itself and carried tasks.
+ * @param {object} plan from buildPlan()
+ * @param {{position:object, viewIndex:number, done?:object, publicCatalog?:object|null}} opts
+ *   position from planPosition(); viewIndex is the plan month on screen
+ */
+export function renderNowInner(plan, { position, viewIndex, done = {}, publicCatalog = null }) {
+  const view = monthView(plan, viewIndex, done);
+  const at = view.index;
+  const taskOpts = (prefix, task) => ({ prefix, done: done[task.id] === true, publicCatalog });
+  const prev = at > 0 ? `Previous month: ${monthName(plan, position.startYear, at - 1)}` : 'Previous month';
+  const next = at < PLAN_MONTHS - 1 ? `Next month: ${monthName(plan, position.startYear, at + 1)}` : 'Next month';
+  const nav = [
+    `<div class="now-nav">`,
+    `<button type="button" class="btn btn-line" data-now-step="-1" aria-label="${escapeHtml(prev)}"${at === 0 ? ' disabled' : ''}>Previous</button>`,
+    `<button type="button" class="btn btn-line" data-now-step="1" aria-label="${escapeHtml(next)}"${at === PLAN_MONTHS - 1 ? ' disabled' : ''}>Next</button>`,
+    at !== position.shownIndex ? `<button type="button" class="btn btn-line" data-now-today>Back to today</button>` : '',
+    `</div>`,
+  ].join('');
+  const body = view.tasks.length
+    ? view.tasks.map((t) => renderTask(t, taskOpts('now-', t))).join('')
+    : '<p class="rest">A rest month. Nothing needed.</p>';
+  const chips = [`<span class="frost-chip ${view.frost} mono">${FROST_LABEL[view.frost]}</span>`]
+    .concat(view.badges.filter((b) => b !== 'Ground frozen').map((b) => `<span class="month-badge mono">${escapeHtml(b)}</span>`))
+    .join('');
+  const month = [
+    `<section class="month now-month" aria-labelledby="now-month-heading">`,
+    `<div class="tab ${view.season}"><h3 id="now-month-heading"><span class="visually-hidden">${MONTHS_LONG[view.month]}</span><b aria-hidden="true">${MONTHS[view.month]}</b></h3><small>${view.season}</small></div>`,
+    `<div><div class="badges">${chips}</div>${body}</div>`,
+    `</section>`,
+  ].join('');
+  const carried = view.carried.length
+    ? [
+        `<section class="carried" aria-labelledby="carried-heading">`,
+        `<h3 id="carried-heading">Still to do from earlier</h3>`,
+        `<p class="hint">Not ticked yet, so they are shown again here. Your plan itself does not change.</p>`,
+        view.carried
+          .map(({ task, fromMonth }) => `<div class="carried-item"><p class="from mono">From ${MONTHS_LONG[fromMonth]}</p>${renderTask(task, taskOpts('was-', task))}</div>`)
+          .join(''),
+        `</section>`,
+      ].join('')
+    : '';
+  return nav + month + carried;
+}
+
+/**
+ * The season tracker's "This month" panel at the top of the plan page.
+ * Ticking here ticks the same task in the full year (src/main.js keeps them
+ * in step). Notes are only edited in the full year, so a note has one box.
+ * @param {object} plan from buildPlan()
+ * @param {{position:object, viewIndex?:number, done?:object, publicCatalog?:object|null}} opts
+ */
+export function renderThisMonth(plan, { position, viewIndex = position.shownIndex, done = {}, publicCatalog = null }) {
+  const startName = monthName(plan, position.startYear, 0);
+  const status = {
+    before: `Your plan starts in ${startName}. Here is your first month, so you can get ready.`,
+    during: 'Here is where you are in your plan today.',
+    after: 'Year one is over. Here is your last month; anything not ticked is listed below it.',
+  }[position.phase];
+  const started = position.assumedYear
+    ? `Started ${startName} (year guessed, because this plan was saved before we asked). Wrong year? Use the Edit my answers button at the top.`
+    : `Started ${startName}.`;
+  return [
+    `<section class="now" data-now aria-labelledby="now-heading">`,
+    `<p class="kicker mono">Season tracker</p>`,
+    `<h2 id="now-heading">This month</h2>`,
+    `<p class="sub">${escapeHtml(`${status} ${started}`)}</p>`,
+    `<p class="now-label mono" data-now-label tabindex="-1" aria-live="polite">${escapeHtml(nowLabel(plan, position, viewIndex))}</p>`,
+    `<div data-now-inner>${renderNowInner(plan, { position, viewIndex, done, publicCatalog })}</div>`,
+    `</section>`,
+  ].join('');
+}
+
+/**
+ * The person's own plan page.
+ * @param {{done?:object, notes?:object, publicCatalog?:object|null, today?:Date}} [opts]
+ *   today decides which month the season tracker opens on
+ */
+export function renderPlanPage(plan, { done = {}, notes = {}, publicCatalog = null, today = new Date() } = {}) {
+  const position = planPosition(plan.answers, today);
   return [
     `<div class="planner"><div class="page">`,
     `<div class="page-actions"><a class="btn btn-line" href="#/start">Edit my answers</a></div>`,
     `<p class="kicker mono">Your plan</p>`,
     `<h1>Your first year.</h1>`,
     `<p class="sub">Built from your answers by simple rules. Tick tasks off and add notes as you go. Everything is saved on this device only.</p>`,
+    renderThisMonth(plan, { position, done, publicCatalog }),
+    `<h2 class="year-heading">The whole year</h2>`,
     renderPlan(plan, { prefix: 'my-', kind: 'mine', done, notes, interactive: true, publicCatalog }),
     `<p class="planner-foot">${escapeHtml(PLANNER_DISCLAIMER)}</p>`,
     `</div></div>`,
