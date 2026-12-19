@@ -89,3 +89,26 @@ test('blocked or full storage never crashes the planner', () => {
   assert.equal(saveStore(broken, emptyStore()), false);
   assert.equal(saveStore(null, emptyStore()), false);
 });
+
+test('migration: a plan saved before the start-year question still loads', () => {
+  // Exactly the shape saved before the season tracker existed.
+  const old = JSON.stringify({ answers: { ...SAMPLE_ANSWERS, startMonth: 3 }, done: { bed: true }, notes: {} });
+  const back = parseStore(old);
+  assert.equal(back.answers.startMonth, 3);
+  assert.equal('startYear' in back.answers, false); // filled in later by normalizeAnswers
+  assert.deepEqual(back.done, { bed: true });
+});
+
+test('cleanAnswers keeps a good start year and drops bad ones', () => {
+  assert.equal(cleanAnswers({ startYear: 2026 }).startYear, 2026);
+  assert.equal(cleanAnswers({ startYear: '2026' }).startYear, 2026); // text from a form field
+  for (const bad of [1999, 2101, 2026.5, 'soon', '', null, true, [2026], { y: 2026 }]) {
+    assert.equal(cleanAnswers({ startYear: bad }).startYear, undefined, JSON.stringify(bad));
+  }
+});
+
+test('save then load keeps the start year', () => {
+  const storage = memoryStorage();
+  saveStore(storage, { answers: { ...SAMPLE_ANSWERS, startMonth: 2, startYear: 2027 }, done: {}, notes: {} });
+  assert.equal(loadStore(storage).answers.startYear, 2027);
+});

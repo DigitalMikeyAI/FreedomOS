@@ -13,7 +13,7 @@
 import { escapeHtml } from '../library/safe-text.js';
 import { MONTHS, MONTHS_LONG, frostStatus, isGroundFrozen, seasonOf } from '../plan/calendar.js';
 import { lessonStatus } from '../plan/lessons.js';
-import { OPTIONS, STEPS, labelFor, normalizeAnswers } from '../plan/questions.js';
+import { OPTIONS, STEPS, labelFor, normalizeAnswers, yearChoices } from '../plan/questions.js';
 
 const USDA_ZONE_MAP = 'https://planthardiness.ars.usda.gov/';
 const zoneMapLink = `<a href="${USDA_ZONE_MAP}" target="_blank" rel="noopener noreferrer">USDA zone map</a>`;
@@ -222,10 +222,11 @@ export function renderLanding({ samplePlan, publicCatalog = null, librarySection
   ].join('');
 }
 
-function renderQuestion(q, draft) {
+function renderQuestion(q, draft, today) {
   if (q.type === 'select') {
     const current = String(draft[q.id] ?? '');
-    const options = q.choices
+    const choices = q.yearChoices ? yearChoices(today, draft[q.id]) : q.choices;
+    const options = choices
       .map(([v, label]) => `<option value="${escapeHtml(v)}"${current === v ? ' selected' : ''}>${escapeHtml(label)}</option>`)
       .join('');
     const hint = q.hint ? `<p class="hint" id="q-${q.id}-hint">${escapeHtml(q.hint)} ${zoneMapLink}</p>` : '';
@@ -265,8 +266,9 @@ export function problemMessage(stepIndex, problems) {
  * @param {number} stepIndex 0..3
  * @param {object} draft answers so far
  * @param {{missing:string[], tooMany:string[]}|null} [problems] from checkStep()
+ * @param {{today?: Date}} [options] `today` sets the years offered for "Starting year"
  */
-export function renderQuestionStep(stepIndex, draft = {}, problems = null) {
+export function renderQuestionStep(stepIndex, draft = {}, problems = null, { today = new Date() } = {}) {
   const step = STEPS[stepIndex];
   if (!step) throw new RangeError(`No questionnaire step ${stepIndex}`);
   const isLast = stepIndex === STEPS.length - 1;
@@ -278,7 +280,7 @@ export function renderQuestionStep(stepIndex, draft = {}, problems = null) {
     `<p class="sub">${escapeHtml(step.blurb)}</p>`,
     `<div class="seg" aria-hidden="true">${STEPS.map((_, i) => `<span class="${i <= stepIndex ? 'on' : ''}"></span>`).join('')}</div>`,
     `<form class="panel" data-questionnaire novalidate>`,
-    step.questions.map((q) => renderQuestion(q, draft)).join(''),
+    step.questions.map((q) => renderQuestion(q, draft, today)).join(''),
     message ? `<p class="err" role="alert" tabindex="-1" data-step-error>${escapeHtml(message)}</p>` : '',
     `<div class="nav-row">`,
     stepIndex > 0 ? `<button type="button" class="btn btn-line" data-step-back>Back</button>` : `<a class="btn btn-line" href="#/">Back home</a>`,

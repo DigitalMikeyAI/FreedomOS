@@ -142,6 +142,7 @@ function createPlanner(app, root) {
       if (mount?.dataset.plannerMount === 'start') {
         const draft = structuredClone(store.answers ?? {});
         if (!Number.isInteger(draft.startMonth)) draft.startMonth = new Date().getMonth();
+        if (!Number.isInteger(draft.startYear)) draft.startYear = new Date().getFullYear();
         quiz = { mount, step: 0, draft };
         showStep(null, false);
       } else if (mount?.dataset.plannerMount === 'plan') {
@@ -155,7 +156,7 @@ function createPlanner(app, root) {
       if (form && quiz && el.name) {
         const id = el.name;
         if (el.tagName === 'SELECT') {
-          quiz.draft[id] = id === 'startMonth' ? Number(el.value) : el.value;
+          quiz.draft[id] = id === 'startMonth' || id === 'startYear' ? Number(el.value) : el.value;
         } else if (el.type === 'checkbox') {
           const picked = new Set(quiz.draft[id] ?? []);
           if (el.checked) picked.add(el.value);

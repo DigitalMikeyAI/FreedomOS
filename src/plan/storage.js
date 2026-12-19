@@ -4,6 +4,7 @@
  * The planner keeps three things in the browser's localStorage (a small
  * storage box each website gets on the person's device):
  *   answers  the questionnaire answers, or null before the first plan
+ *            (startYear was added later, so old saves may not have it)
  *   done     { taskId: true } for every ticked task
  *   notes    { taskId: 'text' } for every task with a note
  *
@@ -13,7 +14,7 @@
  */
 
 import { FROST } from './calendar.js';
-import { OPTIONS, STEPS } from './questions.js';
+import { OPTIONS, STEPS, isPlanYear } from './questions.js';
 
 export const STORAGE_KEY = 'freedomos-planner-v1';
 
@@ -59,6 +60,11 @@ export function cleanAnswers(raw) {
   if (raw.startMonth !== '' && raw.startMonth !== null && Number.isInteger(month) && month >= 0 && month <= 11) {
     out.startMonth = month;
   }
+  // Added with the season tracker. Plans saved before it have no year; the
+  // planner then guesses one (see guessStartYear in questions.js).
+  const y = raw.startYear;
+  const year = typeof y === 'number' ? y : typeof y === 'string' && /^\d{4}$/.test(y) ? Number(y) : NaN;
+  if (isPlanYear(year)) out.startYear = year;
   return out;
 }
 

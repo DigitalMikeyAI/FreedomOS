@@ -80,6 +80,7 @@ export const STEPS = Object.freeze([
       { id: 'hours', type: 'single', label: 'Hours per week you can give', required: true },
       { id: 'budget', type: 'single', label: 'Budget for year one' },
       { id: 'startMonth', type: 'select', label: 'Starting in', choices: MONTHS_LONG.map((m, i) => [String(i), m]) },
+      { id: 'startYear', type: 'select', label: 'Starting year', yearChoices: true },
     ],
   },
 ]);
@@ -96,11 +97,44 @@ export function labelFor(questionId, value) {
   return found ? found[1] : value;
 }
 
+/** Earliest and latest start year the planner accepts. */
+export const YEAR_MIN = 2000;
+export const YEAR_MAX = 2100;
+
+/** Is `n` a start year the planner accepts (a whole number, 2000 to 2100)? */
+export function isPlanYear(n) {
+  return Number.isInteger(n) && n >= YEAR_MIN && n <= YEAR_MAX;
+}
+
+/**
+ * Migration rule for plans saved before the year question existed: the most
+ * recent year in which the start month has already arrived. Start month March
+ * and today December 2026 gives 2026; start month December and today March
+ * 2027 gives 2026.
+ */
+export function guessStartYear(startMonth, today = new Date()) {
+  const year = today.getFullYear();
+  return today.getMonth() >= startMonth ? year : year - 1;
+}
+
+/**
+ * Choices for the "Starting year" question: last year, this year and next
+ * year, plus an already saved year if it is outside that range.
+ */
+export function yearChoices(today = new Date(), current = null) {
+  const year = today.getFullYear();
+  const years = new Set([year - 1, year, year + 1]);
+  if (isPlanYear(current)) years.add(current);
+  return [...years].sort((x, y) => x - y).map((y) => [String(y), String(y)]);
+}
+
 const list = (value) => (Array.isArray(value) ? value : []);
 
 /**
  * Fill in defaults so the plan rules always get a complete set of answers.
  * A missing or unknown zone becomes zone 6 and is marked `assumedZone`.
+ * A missing start year stays null; the season tracker guesses it (the plan
+ * itself never depends on today's date once a start month is saved).
  *
  * @param {object} raw answers as saved by the questionnaire
  * @param {{today?: Date}} [options] `today` decides the default start month
@@ -109,17 +143,20 @@ export function normalizeAnswers(raw, { today = new Date() } = {}) {
   const r = raw && typeof raw === 'object' ? raw : {};
   const zone = Number(r.zone);
   const knownZone = Boolean(FROST[zone]);
+  const startMonth = Number.isInteger(r.startMonth) ? wrapMonth(r.startMonth) : today.getMonth();
   return {
     ...r,
     zone: knownZone ? zone : DEFAULT_ZONE,
-    assumedZone: !knownZone,
+    // Keep an earlier "assumed" mark, so normalizing twice gives the same result.
+    assumedZone: !knownZone || r.assumedZone === true,
     goals: list(r.goals),
     flags: list(r.flags),
     water: list(r.water),
     have: list(r.have),
     cover: list(r.cover),
     hours: HOURS_CAPACITY[r.hours] ? r.hours : '3-6',
-    startMonth: Number.isInteger(r.startMonth) ? wrapMonth(r.startMonth) : today.getMonth(),
+    startMonth,
+    startYear: isPlanYear(r.startYear) ? r.startYear : null,
     experience: r.experience || 'none',
     budget: r.budget || 'modest',
     tenure: r.tenure || 'own',

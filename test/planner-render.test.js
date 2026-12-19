@@ -210,3 +210,11 @@ test('plan page and empty state', () => {
   assert.ok(empty.includes('No plan yet.'));
   assert.ok(empty.includes('href="#/start"'));
 });
+
+test('the last questionnaire step asks for the starting year', () => {
+  const last = STEPS.length - 1;
+  const html = renderQuestionStep(last, { startMonth: 2, startYear: 2027 }, null, { today: new Date(2026, 11, 19) });
+  assert.ok(html.includes('<label class="q-label" for="q-startYear">Starting year</label>'));
+  for (const y of ['2025', '2026']) assert.ok(html.includes(`<option value="${y}">${y}</option>`), y);
+  assert.ok(html.includes('<option value="2027" selected>2027</option>'));
+});
